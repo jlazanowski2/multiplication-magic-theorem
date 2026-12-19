@@ -47,7 +47,7 @@ lake env lean MultiplicationMagic/AxiomAudit.lean
 
 ## Citation and reuse
 
-Justin Lazanowski (2026). *Exact 2-Rényi Stabilizer Entropy Laws for Binary Addition and Multiplication*. Preprint, version 1.0.0.
+Justin Lazanowski (2026). *Exact 2-Rényi Stabilizer Entropy Laws for Binary Addition and Multiplication*. Preprint, version 1.0.0. https://doi.org/10.5281/zenodo.25422591
 
 If you use this work, a citation to the archived preprint or a link to your application in a repository issue would help the author follow subsequent work.
 
