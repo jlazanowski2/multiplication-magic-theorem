@@ -1,0 +1,6 @@
+name = "MultiplicationMagic"
+version = "0.1.0"
+defaultTargets = ["MultiplicationMagic"]
+
+[[lean_lib]]
+name = "MultiplicationMagic"

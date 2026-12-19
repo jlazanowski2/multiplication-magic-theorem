@@ -1,0 +1,934 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage{graphicx}\setlength{\emergencystretch}{5em}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{hyperref}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue,
+  citecolor=blue,
+  urlcolor=blue,
+  pdftitle={Exact 2-Renyi Stabilizer Entropy Laws for Binary Addition and Multiplication},
+  pdfauthor={Justin Lazanowski},
+}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\F}{\mathbb{F}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\Pauli}{\mathrm{Pauli}_4}
+\newcommand{\WHT}{\mathrm{WHT}}
+\newcommand{\Nodd}{N_{\mathrm{odd}}}
+\newcommand{\RM}{\mathrm{RM}}
+
+\title{\textbf{Exact $2$-R\'enyi Stabilizer Entropy Laws\\for Binary Addition and Multiplication}\\[0.4em]
+\large Reed--Muller Carry Spectra, Irreducible Clifford Reductions,\\and a Machine-Checked Proof in Pure Lean~4}
+
+\author{Justin Lazanowski}
+\date{Preprint, December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We study the stabilizer R\'enyi entropy of order two, $M_2$, of uniform quantum states whose Boolean phase is one output bit of binary arithmetic. For bit $k$ of the product of two odd $b$-bit integers, numbered from bit zero, we prove that the normalized Pauli fourth moment is $2^{-M_2}=D_k/2^{8k-33}$ for every $b\ge k\ge6$, with $D_k$ odd and independent of $b$. Each new column multiplies the reduced denominator by $256$. This result fixes the denominator and leaves the growth of the odd numerator $D_k$ undetermined.
+
+A Clifford reduction gives an irreducible core on $2k-5$ qubits. The number of affine three-dimensional subspaces on which this core has odd weight is congruent to $64$ modulo $128$. Exactly one quarter of its unsigned Pauli labels attain the largest expectation denominator, $2^{2k-8}$. This gives a lower bound of $4k-15$ T or inverse T gates for exact unitary Clifford+T preparation with clean stabilizer ancillas.
+
+For addition carry and the greater-than comparator, we obtain an exact formula with limiting entropy $\log_2 5$. A carry-transfer operator built from the first-order Reed--Muller code on three variables yields closed forms for two congruence-restricted multiplication families. We formalize the central integer fourth-moment identities and the universal valuation law in Lean 4. The affine-subspace count and circuit consequences are proved in the text.
+\end{abstract}
+
+\section{Introduction, Main Results, and Related Work}\label{sec:intro}
+
+For an $n$-qubit pure quantum state $|\psi\rangle$, the $2$-R\'enyi stabilizer entropy introduced by Leone, Oliviero, and Hamma~\cite{Leone2022} is
+\begin{equation}\label{eq:m2_def}
+  M_2(|\psi\rangle) \;:=\; -\log_2 \!\left( 2^{-n} \sum_{P \in \mathcal{P}_n} \langle \psi | P | \psi \rangle^4 \right),
+\end{equation}
+where $\mathcal{P}_n$ is the set of $4^n$ unsigned $n$-qubit Pauli strings. It vanishes if and only if $|\psi\rangle$ is a stabilizer state~\cite{Gottesman1998}, is invariant under the Clifford group, and is additive under tensor products~\cite{Leone2022}.
+
+When $|\psi_f\rangle = 2^{-n/2}\sum_{x \in \F_2^n} (-1)^{f(x)}|x\rangle$ is the diagonal phase state of a Boolean function $f : \F_2^n \to \F_2$, every Pauli expectation reduces to a Walsh--Hadamard coefficient of a first directional derivative of $f$. Writing $\chi_b(x) = (-1)^{\langle b, x \rangle}$,
+\[
+  \WHT_n(g)[b] \;:=\; \sum_{x \in \F_2^n} g(x)\,\chi_b(x),
+  \qquad
+  \Pauli(n, f) \;:=\; \sum_{a \in \F_2^n} \sum_{b \in \F_2^n} \WHT_n\!\bigl((-1)^{f(\cdot)\oplus f(\cdot \oplus a)}\bigr)[b]^4,
+\]
+one has $|\langle \psi_f | X^a Z^b | \psi_f \rangle| = 2^{-n}|\WHT_n((-1)^{f(\cdot)\oplus f(\cdot\oplus a)})[b]|$, hence
+\begin{equation}\label{eq:m2_pauli4}
+  2^{-M_2(|\psi_f\rangle)} \;=\; \frac{\Pauli(n, f)}{2^{5n}} \;=\; \|(-1)^f\|_{U^3}^8,
+\end{equation}
+where $\|(-1)^f\|_{U^3}$ is the Gowers $U^3$ uniformity norm of $(-1)^f$~\cite{ArunachalamDutt2024,LuKuo2026}. Expanding the fourth power in~\eqref{eq:m2_pauli4} gives a direct combinatorial interpretation in terms of third-order finite differences $D_{h_1}D_{h_2}D_{h_3}f(x) := \bigoplus_{\epsilon \in \F_2^3} f(x \oplus \epsilon_1 h_1 \oplus \epsilon_2 h_2 \oplus \epsilon_3 h_3) \in \F_2$: letting
+\begin{equation}\label{eq:nodd_def}
+  \Nodd(n, f) \;:=\; \#\bigl\{(x, h_1, h_2, h_3) \in (\F_2^n)^4 : D_{h_1}D_{h_2}D_{h_3}f(x) = 1\bigr\},
+\end{equation}
+we have the exact identity (proved in \texttt{GowersU3.lean})
+\begin{equation}\label{eq:pauli_nodd}
+  \Pauli(n, f) \;=\; 2^n \bigl(2^{4n} - 2\,\Nodd(n, f)\bigr),
+  \qquad\text{so}\qquad
+  2^{M_2(|\psi_f\rangle)} \;=\; \frac{2^{4n}}{2^{4n} - 2\,\Nodd(n, f)}.
+\end{equation}
+Whenever $f$ is non-quadratic ($\Nodd(n,f) > 0$) and $v_2(\Nodd(n,f)) < 4n - 1$, where $v_2(m)$ denotes the $2$-adic valuation of $m$, equation~\eqref{eq:pauli_nodd} gives
+\begin{equation}\label{eq:v2_link}
+  v_2(\Pauli(n, f)) \;=\; n + 1 + v_2(\Nodd(n, f)),
+\end{equation}
+and the reduced numerator of $2^{M_2(|\psi_f\rangle)} = 2^{e(f)}/D(f)$ ($D(f)$ odd) has exponent $e(f) = 4n - 1 - v_2(\Nodd(n,f))$. Adjoining a dummy qubit leaves $M_2$ unchanged, multiplies $\Pauli$ by $2^5 = 32$, and multiplies $\Nodd$ by $2^4 = 16$, shifting $v_2(\Nodd)$ up by $+4$. Therefore $v_2(\Nodd)$ is an intrinsic invariant only after factoring out the \emph{linear-structure space}
+\[
+  K(f) \;:=\; \bigl\{a \in \F_2^n : D_a f \text{ is affine on } \F_2^n\bigr\}
+  \;=\; \bigl\{a \in \F_2^n : \max_{b \in \F_2^n} |\WHT_n((-1)^{D_a f})[b]| = 2^n\bigr\},
+\]
+whose dimension counts the number of Clifford-removable dummy qubits. Concretely, an unsigned Pauli string $X^a Z^b$ stabilizes $|\psi_f\rangle$ up to sign ($X^a Z^b |\psi_f\rangle = \pm |\psi_f\rangle$) if and only if $D_a f(x) = \langle b, x \rangle \oplus c$ for some $c \in \F_2$; each $a \in K(f)$ determines a unique $b \in \F_2^n$, so $\dim_{\F_2} K(f)$ equals the dimension of the Pauli stabilizer group of $|\psi_f\rangle$ and hence the maximum number of $|+\rangle$ tensor factors removable by any Clifford circuit.
+
+\subsection{Main Results}
+
+We study two fundamental arithmetic Boolean families: the binary addition carry-out $c_k : \F_2^{2k} \to \F_2$,
+\[
+  c_k(x, y) \;:=\; \mathbf{1}[x + y \ge 2^k] \;=\; \mathrm{bit}_k(x + y) \qquad (0 \le x, y < 2^k),
+\]
+and the $k$-th output bit of odd binary multiplication $M_{k,b} : \F_2^{2(b-1)} \to \F_2$,
+\[
+  M_{k,b}(u, v) \;:=\; \mathrm{bit}_k\bigl((2u + 1)(2v + 1)\bigr) \qquad (0 \le u, v < 2^{b-1}),
+\]
+together with the congruence-restricted family $\mathrm{bit}_k((2^m u + 1)(2^m v + 1))$ ($m \ge 1$). Note that complementing $y \mapsto \bar{y} := (2^k - 1) - y = y \oplus (2^k - 1)$ (a layer of Pauli $X$ gates) identifies $c_k(x, \bar{y}) = \mathbf{1}[x > y] =: \mathrm{GT}_k(x, y)$ with the $k$-bit integer greater-than comparator oracle, so $|\psi_{\mathrm{GT}_k}\rangle$ and $|\psi_{c_k}\rangle$ share identical Gowers norms and stabilizer entropies. Every exact integer $\Pauli$, $\mathrm{G}_2$, $\mathrm{G}_3$, and $\Nodd$ identity (and odd-denominator / $2$-adic valuation theorem) in Theorems~\ref{thm:add}--\ref{thm:main} is proved unconditionally in pure core Lean~4.36.0; the identification with quantum state entropy~\eqref{eq:m2_pauli4}, the comparator Pauli-$X$ substitution, real-logarithm limits ($\lim M_2$), and paper-level propositions and corollaries (Propositions~\ref{prop:irred_all}, \ref{prop:j2_exact}, and~\ref{prop:chi2}, Corollary~\ref{cor:single_carry}) are distinguished explicitly in Table~\ref{tab:ledger}.
+
+\begin{theorem}[Exact Binary Addition-Carry and Comparator Law]\label{thm:add}
+For every $k \ge 1$, the carry-out $c_k$ on $2k$ qubits reduces via a single CNOT and a diagonal Clifford phase to the $(2k-1)$-qubit function $g_k(S, x, y) := S \cdot \mathbf{1}[x + y \ge 2^{k-1}]$ with $\Pauli(2k, c_k) = 32\,\Pauli(2k-1, g_k)$, and satisfies the exact closed forms
+\begin{equation}\label{eq:add_u2}
+  \|(-1)^{c_k}\|_{U^2}^4 \;=\; \frac{1}{7} + \frac{6}{7} \cdot 8^{-k},
+\end{equation}
+\begin{equation}\label{eq:add_u3}
+  2^{-M_2(c_k)} \;=\; 2^{-M_2(\mathrm{GT}_k)} \;=\; \frac{2^{4k-3} + 15 \cdot 2^{k-1} - 7}{5 \cdot 2^{4k-3}}
+  \;=\; \frac{1}{5} + 3 \cdot 2^{2-3k} - \frac{7}{5} \cdot 2^{3-4k}.
+\end{equation}
+In particular, $\lim_{k \to \infty} M_2(c_k) = \lim_{k \to \infty} M_2(\mathrm{GT}_k) = \log_2 5 \approx 2.32192809$. Moreover, for every $k \ge 2$, the integer $D_k^{\mathrm{add}} := (2^{4k-3} + 15 \cdot 2^{k-1} - 7)/5$ is strictly odd and $\Nodd(2k, c_k) = 2^{4k+2} q_k^{\mathrm{add}}$ with $q_k^{\mathrm{add}}$ odd (\texttt{addition\_\allowbreak{}carry\_\allowbreak{}D\_\allowbreak{}odd}), giving $2^{M_2(c_k)} = 2^{4k-3}/D_k^{\mathrm{add}}$ in lowest terms, $v_2(\Nodd(c_k)) = 4k + 2$, and $v_2(\Nodd(g_k)) = 4k - 2$.
+\end{theorem}
+
+\begin{theorem}[$\RM(1,3)$ Carry-Transfer Spectrum and Exact Transition-Column Law]\label{thm:trans}
+Let $T_m(x,y) := \mathrm{bit}_{2m+1}((2^m x + 1)(2^m y + 1))$ on $2(m+1)$ qubits ($m \ge 2$), and define the $(2m+1)$-qubit reduced transition function
+\[
+  T_m^{\mathrm{red}}(S, u, v) := \mathrm{Maj}\bigl(S,\, u_0 v_0,\, c_m(u, v)\bigr)
+  = S u_0 v_0 \oplus (S \oplus u_0 v_0)\,c_m(u, v)
+  \quad (S \in \F_2,\; 0 \le u, v < 2^m),
+\]
+where $u_0 = u \bmod 2$, $v_0 = v \bmod 2$, and $c_m(u,v) = \mathbf{1}[u+v \ge 2^m]$. Then:
+\begin{enumerate}[label=(\alph*),leftmargin=2.2em,itemsep=0.15em]
+  \item For every $m \ge 2$, $\Pauli(2m+2, T_m) = 32\,\Pauli(2m+1, T_m^{\mathrm{red}})$ (\texttt{pauli4Sum\_\allowbreak{}transCoreFn\_\allowbreak{}eq\_\allowbreak{}32\_\allowbreak{}transRedFn}; at $m = 1$, $T_1 = M_{3,3}$ and $T_1^{\mathrm{red}}$ both have algebraic degree $\le 2$, so $2^{M_2(T_1)} = 2^{M_2(T_1^{\mathrm{red}})} = 1$).
+  \item On $3$-cubes of $r$-bit addends with carry-in mask $C \in \{0, \dots, 255\}$ and vertex subset mask $J \in \{0, \dots, 255\}$, the $256$-state MSB carry-transfer operator $P$ acts by summation over the self-dual $[8,4,4]$ extended Hamming code $\RM(1,3)$ (\texttt{rmCode\_self\_dual}, \texttt{carrySubSum\_step}) and satisfies the exact spectral decomposition over $\Z[1/105]$ (\texttt{P\_\allowbreak{}fast\_\allowbreak{}iter\_\allowbreak{}spectral}, \texttt{carrySubSum\_\allowbreak{}spectral}):
+  \begin{equation}\label{eq:thm_spectral}
+    105 \cdot \mathrm{carrySubSum}(r, J, C) \;=\; \sum_{\lambda \in \{256, 128, 64, 32, 16\}} E_\lambda(v_C, J)\,\lambda^r,
+  \end{equation}
+  where $v_C(K) = (-1)^{|K \cap C|}$ and $E_\lambda(v_C, J) \in \Z$ are explicit scaled integral spectral projections ($E_\lambda / 105$ being the idempotent projectors) corresponding to normalized eigenvalues $\{1, 1/2, 1/4, 1/8, 1/16\}$.
+  \item Specializing to $T_m^{\mathrm{red}}$ gives, for every $m \ge 1$ (\texttt{transition\_\allowbreak{}column\_\allowbreak{}pauli4\_\allowbreak{}exact}),
+  \begin{equation}\label{eq:trans_u3}
+    2^{-M_2(T_m^{\mathrm{red}})} \;=\; \frac{11 \cdot 2^{4m} + 210 \cdot 2^{2m} + 660 \cdot 2^m + 224}{160 \cdot 2^{4m}}
+    \;=\; \frac{11}{160} + \frac{21}{16} \cdot 4^{-m} + \frac{33}{8} \cdot 8^{-m} + \frac{7}{5} \cdot 16^{-m},
+  \end{equation}
+  so $\lim_{m \to \infty} M_2(T_m) = \log_2(160/11) = M_2(\mathrm{CCZ}) + \log_2 5 \approx 3.86249648$. At $m = 3$, an extra factor of $2^4$ cancels to give $2^{M_2(T_3)} = 2^8/25$ (\texttt{transition\_\allowbreak{}column\_\allowbreak{}m3\_\allowbreak{}256\_\allowbreak{}25}); for every $m \ge 4$, $D_m^{\mathrm{tr}} := (11 \cdot 2^{4m-5} + 105 \cdot 2^{2m-4} + 165 \cdot 2^{m-3} + 7)/5$ is strictly odd, giving $2^{M_2(T_m)} = 2^{4m}/D_m^{\mathrm{tr}}$ in lowest terms and $v_2(\Nodd(T_m^{\mathrm{red}})) = 4m + 3$ (\texttt{transition\_\allowbreak{}column\_\allowbreak{}D\_\allowbreak{}odd}).
+\end{enumerate}
+\end{theorem}
+
+\begin{theorem}[3-Qubit Clifford Reduction and Low-Column Addition Bridge]\label{thm:bridge}
+For $k \ge 4$, define the $3$-qubit-reduced $(2k-5)$-qubit multiplication core
+\begin{equation}\label{eq:hk_def}
+  h_k(S, u_{\mathrm{lo}}, v_{\mathrm{lo}}) \;:=\; \mathrm{bit}_k\!\bigl((4u_{\mathrm{lo}} + 1)(4v_{\mathrm{lo}} + 1) + S \cdot 2^{k-1}\bigr)
+  \qquad (S \in \F_2,\; 0 \le u_{\mathrm{lo}}, v_{\mathrm{lo}} < 2^{k-3}).
+\end{equation}
+\begin{enumerate}[label=(\alph*),leftmargin=2.2em,itemsep=0.15em]
+  \item For every $k \ge 4$ and every $b \ge k$,
+  \[
+    \Pauli\bigl(2(b-1), M_{k,b}\bigr) \;=\; 2^{10(b-k) + 15}\,\Pauli\bigl(2k-5, h_k\bigr).
+  \]
+  In particular, $|\psi_{M_{k,k}}\rangle$ splits off three Clifford-removable dummy qubits, shifting $v_2(\Nodd)$ by $3 \times 4 = 12$ relative to $h_k$.
+  \item Columns $k = 1, 2, 3$ satisfy $M_2(M_{k,b}) = 0$ for all $b \ge k$.
+  \item At $k = 4$, $h_4(S, u_{\mathrm{lo}}, v_{\mathrm{lo}}) = g_2(S, u_{\mathrm{lo}}, v_{\mathrm{lo}}) \oplus u_{\mathrm{lo}} v_{\mathrm{lo}}$ on $3$ qubits (differing from $g_2 = S u_{\mathrm{lo}} v_{\mathrm{lo}} = \mathrm{CCZ}$ by a single $\mathrm{CZ}$ gate), so $|\psi_{M_{4,4}}\rangle \cong |\mathrm{CCZ}\rangle \otimes |+\rangle^{\otimes 3}$ and $2^{M_2(M_{4,b})} = 32/11$ for all $b \ge 4$.
+  \item At $k = 5$, $\mathrm{core}_5(u', v') := \mathrm{bit}_5((4u'+1)(4v'+1))$ on $6$ qubits is equivalent to $c_3$ via an explicit affine bijection in $\mathrm{AGL}_6(\F_2)$ plus a quadratic phase (\texttt{core5\_\allowbreak{}equiv\_\allowbreak{}addCarry3\_\allowbreak{}exact}), giving $\Pauli(5, h_5) = \Pauli(5, g_3)$ and $2^{M_2(M_{5,b})} = 512/113$ for all $b \ge 5$ (\texttt{column5\_\allowbreak{}exact\_\allowbreak{}magic\_\allowbreak{}all\_\allowbreak{}b}).
+\end{enumerate}
+\end{theorem}
+
+\begin{theorem}[Sharp Universal Multiplication $2$-Adic Lock]\label{thm:main}
+For every column $k \ge 6$, there exists a strictly odd positive integer $D_k$ (independent of bit-width $b$) and a strictly odd positive integer $q_k$ such that
+\begin{equation}\label{eq:main_h}
+  \Pauli(2k - 5, h_k) \;=\; D_k \cdot 2^{2k + 8},
+  \qquad
+  \Nodd(2k - 5, h_k) \;=\; 2^{12} \cdot q_k
+  \qquad (\text{i.e., } v_2(\Nodd(h_k)) = 12),
+\end{equation}
+and consequently, for every bit-width $b \ge k$,
+\begin{equation}\label{eq:main_M}
+  2^{8k - 33} \cdot \Pauli\bigl(2(b-1), M_{k,b}\bigr) \;=\; D_k \cdot 2^{10(b-1)},
+  \qquad\text{i.e.,}\qquad
+  2^{M_2(M_{k,b})} \;=\; \frac{2^{8k - 33}}{D_k} \quad (D_k \text{ odd}).
+\end{equation}
+\end{theorem}
+
+\paragraph{Interpretation of the denominator.}
+Theorem~\ref{thm:main} gives $2^{-M_2}=D_k/2^{8k-33}$ in lowest terms. The reduced denominator grows by a factor of $256$ per column. The change in entropy is $8-\log_2(D_{k+1}/D_k)$, so its asymptotic behavior depends on the odd numerator. Section~\ref{sec:cost} shows how the same analysis constrains exact unitary preparation even without an estimate of $D_k$.
+
+\begin{corollary}[Nonvanishing flats]\label{cor:flats}
+Let $\nu_3(f)$ count affine $3$-dimensional subspaces on which $f$ takes the value one an odd number of times, called nonvanishing flats in~\cite{Kaspers2026}. For every $k\ge6$,
+\[
+ \nu_3(h_k)\equiv64\pmod{128}.
+\]
+\end{corollary}
+\begin{proof}
+Dependent directions in~\eqref{eq:nodd_def} repeat each point an even number of times. For independent directions, each nonvanishing flat has eight choices of origin and $7\cdot6\cdot4$ ordered bases of its direction space. Thus $\Nodd(n,f)=1344\,\nu_3(f)$. Since $1344=2^6\cdot21$, Theorem~\ref{thm:main} gives $v_2(\nu_3(h_k))=6$.
+\end{proof}
+
+\paragraph{The transition at column six.}
+Column~$k = 6$ is simultaneously the first column where odd multiplication ceases to be Clifford-equivalent to an ordinary carry $c_r$, \emph{and} the $m = j = 2$ endpoint of the offset-$j = 2$ single-carry closed form (Proposition~\ref{prop:j2_exact}), where a spectral cancellation shifts $4m + 2 = 10$ up to $12$. The direct substitution replacing $xy$ by $uv$ modulo quadratic phases holds through $k = 3m$ and fails for all $k \ge 3m + 1$ (Remark~\ref{rem:threshold}, starting at $k = 7$ for $m = 2$); the core content of Theorem~\ref{thm:main} is that $v_2(\Nodd(h_k)) = 12$ nevertheless persists across \emph{all} columns $k \ge 7$, contrasting three regimes:
+\begin{itemize}[leftmargin=2em,itemsep=0.15em]
+  \item \emph{Single-carry arithmetic ($c_k$, $T_m$, $F_m$):} $v_2(\Nodd^{\mathrm{red}})$ grows linearly with slope $+4$ per bit ($4k-2$, $4m+3$, $4m+2$), and $M_2$ saturates exponentially to a rational logarithm ($\log_2 5$, $\log_2(160/11)$, $\log_2(163{,}840/5{,}939)$).
+  \item \emph{Odd multiplication ($h_k$, $k \ge 6$):} $v_2(\Nodd(h_k))$ locks to the constant $12$ forever (equivalently $v_2(\Pauli(n_h, h_k)) - n_h = 13$ on $\dim K = 0$ footing; as detailed in Remark~\ref{rem:baseline}, the content of the lock is exact constancy in $k$, not anomalous single-column magnitude), while $M_2(h_k)$ grows empirically by $\approx 0.67\text{--}0.77$ bits per column.
+  \item \emph{Higher congruence cores ($1 \bmod 2^m$, $m \ge 3$, $k = 2m+j$):} in the single-carry regime $1 \le j \le m$ ($k \le 3m$, modulo quadratic phases), any non-constant degree-$d_j$ spectral polynomial $P_j(2^{-m})$ produces asymptotic linear growth $v_2(\Nodd^{\mathrm{red}}) = (8 - d_j)m + 8j - 5 + v_2(a_{j,d_j})$ ($4m + \tilde{c}_j$ when $d_j = 4$, proved for $j = 1, 2$ and observed at $j = 3, 4$), while along both higher rows tested into $j \ge 5$ ($m = 3$ and $m = 4$) the three-column plateau $4m+2$ drops by $-1$ at $j = 5$ (Section~\ref{sec:numerical}).
+\end{itemize}
+
+\begin{table}[!htbp]
+\centering
+\caption{Proven-versus-numerical status ledger for all mathematical claims in this paper.}
+\label{tab:ledger}
+\smallskip
+\small
+\begin{tabular}{@{}lp{10.8cm}@{}}
+\toprule
+Status & Statements \\
+\midrule
+Proved in Lean~4.36.0 &
+  Exact integer Boolean fourth-moment ($\Pauli$, $\mathrm{G}_2$, $\mathrm{G}_3$), cube-count ($\Nodd$), and odd-denominator identities of Theorems~\ref{thm:add}--\ref{thm:main}: \newline
+  Theorem~\ref{thm:add}: exact $\mathrm{G}_2$ ($\forall k \ge 0$), exact $\Pauli(2k, c_k)$ and $\Pauli(2k, c_k) = 32\,\Pauli(2k-1, g_k)$ ($\forall k \ge 1$), $D_k^{\mathrm{add}}$ odd and $v_2(\Nodd(c_k)) = 4k+2$ ($\forall k \ge 2$); \newline
+  Theorem~\ref{thm:trans}: $\RM(1,3)$ self-duality, exact $256$-state spectral identity~\eqref{eq:thm_spectral} over $\Z[1/105]$, $\Pauli(2m+2, T_m) = 32\,\Pauli(2m+1, T_m^{\mathrm{red}})$ ($\forall m \ge 2$), exact $\Pauli(2m+1, T_m^{\mathrm{red}})$ ($\forall m \ge 1$), $2^{M_2(T_3)} = 2^8/25$, $v_2(\Nodd(T_m^{\mathrm{red}})) = 4m+3$ ($\forall m \ge 4$); \newline
+  Theorem~\ref{thm:bridge}: bit-width invariance ($\forall k \ge 1, b \ge k$), $3$-qubit reduction $M_{k,b} \to h_k$ ($\forall k \ge 4$), zero stabilizer entropy $\Pauli(2(b-1), M_{k,b}) = 2^{10(b-1)}$ ($k = 1, 2, 3$), $h_4 \cong g_2 = \mathrm{CCZ}$ ($2^{M_2} = 32/11$), $\mathrm{core}_5 \cong c_3$ ($2^{M_2} = 512/113$), $2$-leaf ($k=4$) and $3$-leaf ($k=5$) quadratic splits; \newline
+  Theorem~\ref{thm:main}: $2^{M_2(h_6)} = 2^{15}/3{,}179$ ($v_2(\Nodd) = 12$) kernel-certified, and $v_2(\Nodd(h_k)) = 12$, $\Pauli(2(b-1), M_{k,b}) \cdot 2^{8k-33} = D_k \cdot 2^{10(b-1)}$ ($D_k$ odd, $b$-independent) for all $k \ge 6, b \ge k$. \\
+\addlinespace
+Paper proofs \& corollaries &
+  Corollary~\ref{cor:flats} and the denominator and circuit results in Section~\ref{sec:cost}. State-entropy identification~\eqref{eq:m2_pauli4}, Pauli-$X$ comparator equivalence $c_k \cong \mathrm{GT}_k$, and real limits $\lim M_2(c_k) = \log_2 5$, $\lim M_2(T_m) = \log_2(160/11)$, $\lim M_2(F_m) = \log_2(163{,}840/5{,}939)$; universal irreducibility $\dim K(g_k) = 0$ ($\forall k \ge 2$), $\dim K(h_k^{(m)}) = 0$ ($\forall m \ge 2, k \ge m+2$, including $h_k$ for all $k \ge 4$), and $\dim K(\mathrm{bit}_k(xy)) = 0$ ($\forall k \ge 2$) (Prop.~\ref{prop:irred_all}); affine-dimension diagonal formula $P_{J,J}/256 = 2^{-(1+d(J))}$, conceptual diagonalizability/$105$-integrality, single-carry $5$-term saturation down to $m = j$ ($k \le 3m$, Cor.~\ref{cor:single_carry} \& Rem.~\ref{rem:threshold}), and exact offset-$j = 2$ closed form $F_m$ ($\forall m \ge 2$, Prop.~\ref{prop:j2_exact}); tight stabilizer ranks $\chi(M_{4,b}) = 2$, $\chi(M_{5,b}) = 3$, $\chi(c_k) \ge 3$ ($\forall k \ge 3$), and $\chi(M_{6,b}) \ge 3$ (Prop.~\ref{prop:chi2}). \\
+\addlinespace
+CPU = GPU exact &
+  Direct script CPU=GPU checks for $n \le 13$ and $j = 2$ up to $m = 6, n_{\mathrm{red}} = 15$ (plus $g_8$ at $n = 15$ on CPU matching Theorem~\ref{thm:add}), together with split-limb exact integer CPU=GPU checks (mapped row-by-row in \texttt{scripts/\allowbreak{}VERIFICATION\_\allowbreak{}MANIFEST.md}) confirming $D_4, \dots, D_{11}$ ($h_k$ up to $n_h = 17$, with $h_{11}$ global nonzero-shift maximum certified), all-operand $k = 2, \dots, 8$ ($n \le 16$), and \emph{all} $m = 3, 4, 5$ congruence-core entries in Table~\ref{tab:plateaus} ($n \le 16$ directly and $n = 18$ via reduced $n_{\mathrm{red}} = 17$ with $\Pauli(18) = 32\,\Pauli(17)$). \\
+\addlinespace
+GPU-verified ($n_{\mathrm{red}} \ge 18$) &
+  All-operand $k = 9$ ($n = 18$, $\dim K = 0$) and $m = 6, k = 16$ ($j = 4$, $n_{\mathrm{red}} = 19$, confirming $v_2(\Nodd^{\mathrm{red}}) = 26 = 4m+2$). \\
+\addlinespace
+Conjectures / Open &
+  All-operand $v_2(\Nodd) = 16$ for $k \ge 6$ (Conjecture~\ref{conj:all}); asymptotic linear slope of $M_2(h_k)/k$ ($\approx 0.7$) and all-operand $M_2/k$ ($\approx 0.6$); whether $a_{j,4} \ne 0$ for all $j \ge 3$ and whether $m \ge 5$ rows drop at $j = 5$. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[!htbp]
+\centering
+\caption{Linear-structure dimension $\dim K(f)$ (number of Clifford-removable dummy qubits) and reduced qubit counts across arithmetic families. Every $\dim K$ entry below is proved unconditionally for all $k$ by Theorem~\ref{thm:bridge}(a) and Proposition~\ref{prop:irred_all}.}
+\label{tab:dimK}
+\smallskip
+\small
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llllll@{}}
+\toprule
+Family & Raw qubits & $\dim K$ & Irreducible form & Reduced qubits & $v_2(\Nodd)$ shift \\
+\midrule
+Odd mult.\ $M_{k,k}$ ($k \ge 4$) & $2k - 2$ & $3$ & $h_k(S, u_{\mathrm{lo}}, v_{\mathrm{lo}})$ & $2k - 5$ & $-12$ ($24 \to 12$ for $k \ge 6$) \\
+$1 \bmod 4$ core $\mathrm{core}_k$ ($k \ge 4$) & $2k - 4$ & $1$ & $h_k(S, u_{\mathrm{lo}}, v_{\mathrm{lo}})$ & $2k - 5$ & $-4$ ($16 \to 12$ for $k \ge 6$) \\
+$1 \bmod 2^m$ core ($m \ge 3$, $k \ge m+2$) & $2(k-m)$ & $1$ & $h^{(m)}_k(S, u_{\mathrm{lo}}, v_{\mathrm{lo}})$ & $2(k-m)-1$ & $-4$ \\
+Addition carry $c_k$ ($k \ge 2$) & $2k$ & $1$ & $g_k(S, x, y)$ & $2k - 1$ & $-4$ ($4k+2 \to 4k-2$) \\
+All-operand $\mathrm{bit}_k(xy)$ ($k \ge 2$) & $2k$ & $0$ & itself & $2k$ & $0$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Related Work}
+
+The connection between hypergraph-state non-stabilizerness and higher-order Boolean derivatives goes back to Liu and Winter~\cite{LiuWinter2022}, who linked magic measures of diagonal phase states to second-order Boolean nonlinearity. The exact equivalence $M_2(|\psi_f\rangle) = -8\log_2\|(-1)^f\|_{U^3}$ and its operational interpretation in tolerant stabilizer testing appear in Arunachalam and Dutt~\cite{ArunachalamDutt2024} and Lu and Kuo~\cite{LuKuo2026}, while Huang, Li, Zhong, and Lee~\cite{HuangLiZhong2025} use XOR-convolution and fast Walsh--Hadamard transforms for exact SRE evaluation. Closed-form infinite families of exact $2$-R\'enyi stabilizer entropies for structured hypergraph states---including the single-$\mathrm{CCZ}$ value $2^{M_2(\mathrm{CCZ})} = 32/11$---were derived by Chen, Yan, and Zhou~\cite{ChenYanZhou2024} and further studied for $3$-uniform hypergraph states by Kagamihara and Tsuchiya~\cite{KagamiharaTsuchiya2026}. On the quantum-arithmetic side, Kjelstr\o{}m, Pavlogiannis, and van de Pol~\cite{Kjelstrom2026} study stabilizer-rank simulation of high-level quantum gates such as arithmetic oracles and multi-controlled gates. In symmetric cryptography (ARX cryptanalysis), recursive carry automata and explicit differential and Walsh spectra of addition modulo~$2^n$ were developed by Lipmaa and Moriai~\cite{LipmaaMoriai2001}, Wall\'en~\cite{Wallen2003}, and Schulte-Geers~\cite{SchulteGeers2013} (who showed that vectorial modular addition is Carlet--Charpin--Zinoviev equivalent---a notion of vectorial graph equivalence, distinct from the quantum three-qubit $\mathrm{CCZ}$ gate---to a quadratic function). In formal verification, Czech et al.~\cite{Czech2026} formalize R\'enyi \emph{multi-entropy} (a multipartite entanglement measure, distinct from stabilizer entropy / magic) for stabilizer states in Lean~4.
+
+Beverland et al.~\cite{Beverland2020} use stabilizer nullity and a dyadic monotone to bound non-Clifford resource costs. Jiang and Wang~\cite{Jiang2021} study the corresponding unitary nullity bound, and Steinberg et al.~\cite{Steinberg2026} relate Pauli directions to affine derivatives for cubic phases. Here we analyze individual product-bit states. Section~\ref{sec:cost} determines both the largest Pauli denominator and its multiplicity. The fourth moment records an additional divisibility property of the sum after the individual denominators are cleared.
+
+The nonvanishing-flat formulation of Kaspers et al.~\cite{Kaspers2026} connects the same statistic to Boolean function theory and coding theory. Corollary~\ref{cor:flats} translates the ordered cube count into this convention. We are unaware of an earlier evaluation of the exact reduced denominator of the normalized Pauli fourth moment for an individual odd-product bit uniformly over all $b\ge k\ge6$.
+
+\section[Gowers U3 reformulation and irreducible reduction]{Gowers $U^3$ Reformulation and Irreducible Reduction}\label{sec:reduction}
+
+\subsection{Exact Cube-Counting Identity (\texttt{GowersU3.lean})}
+
+For any function $F : \{0, \dots, 2^m - 1\} \to \Z$, define the unnormalized Gowers $U^2$ sum $\mathrm{G}_2(m, F) := \sum_{x, h_1, h_2 < 2^m} F(x) F(x \oplus h_1) F(x \oplus h_2) F(x \oplus h_1 \oplus h_2)$ and, for $f : \N \to \N$ with sign $F_f(x) := (-1)^{f(x)}$, the unnormalized Gowers $U^3$ sum
+\[
+  \mathrm{G}_3(m, f) \;:=\; \sum_{h_1, h_2, h_3, x < 2^m} (-1)^{D_{h_1}D_{h_2}D_{h_3}f(x)}.
+\]
+Expanding $\sum_{b < 2^m} \WHT_m(F)[b]^4$ via Walsh--Hadamard orthogonality ($\sum_{b < 2^m} \chi_b(z) = 2^m \mathbf{1}[z=0]$) yields $\sum_{b < 2^m} \WHT_m(F)[b]^4 = 2^m\,\mathrm{G}_2(m, F)$ (\texttt{sum\_\allowbreak{}wht\_\allowbreak{}fourth\_\allowbreak{}eq\_\allowbreak{}gowers2}). Summing over $h_3 = a < 2^m$ with $F(x) = (-1)^{f(x) \oplus f(x \oplus a)}$ immediately gives
+\[
+  \Pauli(m, f) \;=\; 2^m\,\mathrm{G}_3(m, f) \;=\; 2^m \bigl(2^{4m} - 2\,\Nodd(m, f)\bigr)
+\]
+(\texttt{pauli4Sum\_\allowbreak{}eq\_\allowbreak{}two\_\allowbreak{}pow\_\allowbreak{}mul\_\allowbreak{}gowers3}, \texttt{pauli4Sum\_\allowbreak{}eq\_\allowbreak{}N\_\allowbreak{}odd}). In addition, \texttt{pauli4Sum\_\allowbreak{}affine\_\allowbreak{}bij} establishes invariance under every affine bijection $x \mapsto L(x) \oplus c$ on $\F_2^m$, complementing diagonal quadratic invariance (\texttt{pauli4Sum\_\allowbreak{}add\_\allowbreak{}quadratic}) and dummy-qubit scaling $\Pauli(m+1, (x,y)\mapsto f(x)) = 32\,\Pauli(m, f)$ (\texttt{pauli4Sum\_\allowbreak{}add\_\allowbreak{}dummy}).
+
+\subsection{Bit-Width Invariance and 3-Qubit Irreducible Reduction}
+
+Write $p = 2u + 1$ and $q = 2v + 1$ for $0 \le u, v < 2^{b-1}$. Writing $p = p_{\mathrm{lo}} + 2^k p_{\mathrm{hi}}$ and $q = q_{\mathrm{lo}} + 2^k q_{\mathrm{hi}}$ with $p_{\mathrm{lo}}, q_{\mathrm{lo}}$ odd yields $pq \equiv p_{\mathrm{lo}} q_{\mathrm{lo}} + 2^k(p_{\mathrm{hi}} + q_{\mathrm{hi}}) \pmod{2^{k+1}}$, so bit $k$ of $pq$ depends only on $(u \bmod 2^{k-1}, v \bmod 2^{k-1})$ plus the linear term $p_k \oplus q_k$ (\texttt{oddMultBit\_\allowbreak{}localization}). Eliminating the linear term by quadratic invariance and stripping $2(b-k)$ idle high bits gives:
+
+\begin{lemma}[Bit-Width Invariance; \texttt{pauli4Sum\_\allowbreak{}multColFn\_\allowbreak{}scale}]\label{lem:scale}
+For every $k \ge 1$ and every $b \ge k$, $\Pauli(2(b-1), M_{k,b}) = 2^{10(b-k)}\,\Pauli(2(k-1), M_{k,k})$.
+\end{lemma}
+
+Next we remove all three Clifford-removable dummy qubits from $M_{k,k}$ ($k \ge 4$):
+
+\paragraph{Step 1: Negation symmetry removes $u_0, v_0$ ($2k-2 \to 2k-4$ qubits).}
+Write $2u + 1 = 4u_{\mathrm{hi}} + 2u_0 + 1$ with $u_0 = u \bmod 2$ and $u_{\mathrm{hi}} = \lfloor u/2 \rfloor < 2^{k-2}$. Define the invertible $\F_2$-linear map $u \mapsto (u_0, u')$ by
+\[
+  u' \;:=\; u_{\mathrm{hi}} \oplus (2^{k-2} - 1) u_0 \;\in\; \{0, \dots, 2^{k-2} - 1\},
+\]
+and analogously $v \mapsto (v_0, v')$. Set $A := 4u' + 1$ and $B := 4v' + 1$ ($1 \le A, B < 2^k$, both odd). Then $2u + 1 = A$ when $u_0 = 0$ and $2u + 1 = 2^k - A$ when $u_0 = 1$ (so $2u + 1 \equiv (-1)^{u_0} A \pmod{2^k}$). Checking the product $(2u+1)(2v+1)$ by cases on $(u_0, v_0)$ shows that its $k$-th bit equals $\mathrm{bit}_k(AB)$ in all four cases ($k \ge 2$): for $u_0 = v_0 = 1$, $(2^k - A)(2^k - B) = 2^{2k} - 2^k(A + B) + AB \equiv AB \pmod{2^{k+1}}$ since $A + B$ is even; for $u_0 = 1, v_0 = 0$ (and symmetrically $u_0 = 0, v_0 = 1$), writing $AB = q \cdot 2^k + r$ with $0 < r < 2^k$ ($r \ne 0$ since $AB$ is odd) gives $(2^k - A)B = 2^k(B - q - 1) + (2^k - r)$ with $0 < 2^k - r < 2^k$, whose $k$-th bit is $(B - q - 1) \bmod 2 = q \bmod 2 = \mathrm{bit}_k(AB)$ because $B - 1$ is even (\texttt{bit\_neg\_odd\_mul}). Hence for every $k \ge 2$,
+\begin{equation}\label{eq:neg_sym}
+  M_{k,k}(u, v) \;=\; \mathrm{bit}_k\bigl((4u' + 1)(4v' + 1)\bigr).
+\end{equation}
+Under the invertible $\F_2$-linear change of variables $(u, v) \mapsto (u_0, u', v_0, v')$, $(u_0, v_0)$ are immediate dummy bits, giving $\Pauli(2(k-1), M_{k,k}) = 2^{10}\,\Pauli(2k-4, \mathrm{core}_k)$ (\texttt{pauli4Sum\_\allowbreak{}multColFn\_\allowbreak{}eq\_\allowbreak{}1024\_\allowbreak{}coreFn}), where $\mathrm{core}_k(u', v') := \mathrm{bit}_k((4u'+1)(4v'+1))$.
+
+\paragraph{Step 2: Top-bit CNOT removes $U$ ($2k-4 \to 2k-5$ qubits).}
+For $k \ge 4$, split $u' = u_{\mathrm{lo}} + 2^{k-3} U$ and $v' = v_{\mathrm{lo}} + 2^{k-3} V$ with $u_{\mathrm{lo}}, v_{\mathrm{lo}} < 2^{k-3}$ and $U, V \in \{0, 1\}$. Setting $Z_{\mathrm{lo}} := (4u_{\mathrm{lo}}+1)(4v_{\mathrm{lo}}+1)$, we have
+\[
+  (4u' + 1)(4v' + 1) \;=\; Z_{\mathrm{lo}} + 2^{k-1}\bigl(U(4v_{\mathrm{lo}}+1) + V(4u_{\mathrm{lo}}+1)\bigr) + 2^{2k-2} UV.
+\]
+Since $2k - 2 > k$ for $k \ge 3$ and $4u_{\mathrm{lo}}+1 \equiv 4v_{\mathrm{lo}}+1 \equiv 1 \pmod 4$, the coefficient of $2^{k-1}$ modulo $4$ is simply $U + V = (U \oplus V) + 2 UV$. Thus
+\begin{equation}\label{eq:top_recursion}
+  \mathrm{core}_k(u', v') \;=\; \mathrm{bit}_k(Z_{\mathrm{lo}}) \oplus UV \oplus (U \oplus V)\,\mathrm{bit}_{k-1}(Z_{\mathrm{lo}}).
+\end{equation}
+Applying the invertible CNOT substitution $(U, V) \mapsto (U, S := U \oplus V)$ converts $UV = U(U \oplus S) = U \oplus US$, which is quadratic in $(U, S)$ and independent of $(u_{\mathrm{lo}}, v_{\mathrm{lo}})$. Stripping this quadratic phase and the dummy bit $U$ leaves
+\[
+  h_k(S, u_{\mathrm{lo}}, v_{\mathrm{lo}}) \;=\; \mathrm{bit}_k(Z_{\mathrm{lo}}) \oplus S \cdot \mathrm{bit}_{k-1}(Z_{\mathrm{lo}}) \;=\; \mathrm{bit}_k\bigl(Z_{\mathrm{lo}} + S \cdot 2^{k-1}\bigr)
+\]
+on $2k - 5$ qubits, with $\Pauli(2k-4, \mathrm{core}_k) = 32\,\Pauli(2k-5, h_k)$ (\texttt{pauli4Sum\_\allowbreak{}coreFn\_\allowbreak{}eq\_\allowbreak{}32\_\allowbreak{}hFn}). Combining Steps~1 and~2 proves Theorem~\ref{thm:bridge}(a). The exact same top-bit CNOT removes one dummy qubit from $c_k \to g_k$ (\texttt{pauli4Sum\_\allowbreak{}addCarryFn\_\allowbreak{}eq\_\allowbreak{}32\_\allowbreak{}gFn}) and from every congruence core $\mathrm{bit}_k((2^m x+1)(2^m y+1))$ ($m \ge 2$, $k \ge m+2$), leaving the $(2(k-m)-1)$-qubit core
+\begin{equation}\label{eq:hmk_def}
+  h_k^{(m)}(S, u, v) \;:=\; \mathrm{bit}_k\!\bigl((2^m u + 1)(2^m v + 1) + S \cdot 2^{k-1}\bigr)
+  \;=\; A_{m,k}(u, v) \oplus S \cdot B_{m,k}(u, v)
+\end{equation}
+($0 \le u, v < 2^{k-m-1}$), where $A_{m,k}(u,v) = \mathrm{bit}_k((2^m u+1)(2^m v+1))$ and $B_{m,k}(u,v) = \mathrm{bit}_{k-1}((2^m u+1)(2^m v+1))$ ($h_k^{(2)} = h_k$, and $h_{2m+1}^{(m)}$ is Clifford-equivalent to $T_m^{\mathrm{red}}$). We now prove that all of these reduced cores---as well as all-operand multiplication---have trivial linear-structure space for every $k$.
+
+\begin{proposition}[Universal irreducibility of reduced cores and all-operand multiplication]\label{prop:irred_all}
+\leavevmode
+\begin{enumerate}[label=(\alph*),leftmargin=2.2em,itemsep=0.1em]
+  \item For every $k \ge 2$, $\dim K(g_k) = 0$ on $2k - 1$ qubits.
+  \item For every $m \ge 2$ and every $k \ge m + 2$, $\dim K(h_k^{(m)}) = 0$ on $2(k - m) - 1$ qubits; in particular, $\dim K(h_k) = 0$ for every $k \ge 4$ and $\dim K(T_m^{\mathrm{red}}) = 0$ for every $m \ge 2$.
+  \item For every $k \ge 2$, the all-operand bit $f_k(x, y) := \mathrm{bit}_k(xy)$ on $2k$ qubits satisfies $\dim K(f_k) = 0$.
+\end{enumerate}
+\end{proposition}
+\begin{proof}
+\emph{(a)} Set $m := k - 1 \ge 1$. For $(a_S, a_x, a_y) \in \F_2 \times \F_2^m \times \F_2^m$, $D_{(a_S, a_x, a_y)} g_k(S, x, y) = S \cdot D_{(a_x, a_y)} c_m(x, y) \oplus a_S \cdot c_m(x \oplus a_x, y \oplus a_y)$ is affine if and only if $D_{(a_x, a_y)} c_m$ is a constant $\gamma \in \F_2$ and $a_S \cdot c_m$ is affine. Because $\sum_{x, y < 2^m} c_m(x, y) = 2^{m-1}(2^m - 1) \ne 2^{2m-1}$, $\gamma \ne 1$. Thus $\gamma = 0$, so $c_m(x \oplus a_x, y \oplus a_y) = c_m(x, y)$; summing over $y < 2^m$ via $\sum_{y < 2^m} c_m(x, y) = x$ forces $x \oplus a_x = x$, hence $a_x = a_y = 0$. Since $\mathrm{wt}(c_m) = 2^{m-1}(2^m - 1) \notin \{0, 2^{2m-1}, 2^{2m}\}$, $c_m$ is not affine, forcing $a_S = 0$.
+
+\emph{(b)} Set $n := k - m - 1 \ge 1$ and $N := 2^n \ge 2$. Since $(2^m u + 1)(2^m v + 1) = 1 + 2^m(u + v + 2^m uv)$ and $k - 1 = m + n$, we have $B(u, v) := B_{m,k}(u, v) = \mathrm{bit}_n(u + v + 2^m uv)$ for $u, v \in I := \{0, \dots, N-1\}$. We claim that row $u$ of $B$ is constant on $I$ if and only if $u = 0$. Since $B(u, 0) = \mathrm{bit}_n(u) = 0$, constancy of row $u$ means $B(u, v) = 0$ for all $v \in I$, i.e., $f_u(v) := (u + d v) \bmod 2N \in I$ for all $v \in I$, where $d := 1 + 2^m u$ is odd. Because $\gcd(d, 2N) = 1$, $f_u$ is injective on $I$ and therefore maps $I$ bijectively onto $I$. Hence the $N - 1$ points $x_v := f_u(v)$ ($0 \le v \le N - 2$) are distinct elements of $I$ whose translate $(x_v + t) \bmod 2N = f_u(v + 1)$ ($t := d \bmod 2N$) stays in $I$. Direct interval overlap counts $\#\{x \in I : (x + t) \bmod 2N \in I\} = N - \min(t, 2N - t)$, forcing $\min(t, 2N - t) \le 1$, so $d \equiv \pm 1 \pmod{2N}$. Because $4 \mid 2N$ ($N \ge 2$) and $d = 1 + 2^m u \equiv 1 \pmod 4$ ($m \ge 2$), only $d \equiv +1 \pmod{2N}$ ($t = 1$) is possible; then $f_u(N - 1) = u + N - 1 \in I$ forces $u = 0$. By symmetry, column $v$ of $B$ is constant if and only if $v = 0$. Now if $(a_S, a_u, a_v) \in K(h_k^{(m)})$, affinity of $D_{(a_S, a_u, a_v)} h_k^{(m)}$ requires the coefficient of $S$, namely $B(u \oplus a_u, v \oplus a_v) \oplus B(u, v)$, to be constant. Setting $u = 0$ (where $B(0, \cdot) = 0$) makes row $a_u$ constant, so $a_u = 0$, and setting $v = 0$ gives $a_v = 0$. Finally, $D_{(1, 0, 0)} h_k^{(m)} = B(u, v)$ vanishes on both axes $\{u = 0\}$ and $\{v = 0\}$ (which for an affine function would force $B \equiv 0$) yet is nonzero on row $u = 1$, so $B$ is not affine and $a_S = 0$.
+
+\emph{(c)} For $k \ge 2$ and fixed $t < 2^k$, we claim $x \mapsto f_k(x, t) = \mathrm{bit}_k(xt)$ is affine on $\F_2^k$ if and only if $\mathrm{wt}(t) \le 1$. If $\mathrm{wt}(t) \le 1$, $xt$ is either $0$ or $2^i x$, whose $k$-th bit is $0$ or $\mathrm{bit}_{k-i}(x)$ (linear). Conversely, if $\mathrm{wt}(t) \ge 2$, choose $0 \le i < j < k$ with $\mathrm{bit}_i(t) = \mathrm{bit}_j(t) = 1$ and set $p := 2^{k-1-i}$, $q := 2^{k-1-j}$. Then $p \oplus q = p + q$, while both $pt$ and $qt$ have bit $k - 1$ set (so $pt \bmod 2^k \ge 2^{k-1}$ and $qt \bmod 2^k \ge 2^{k-1}$), generating a carry from bit $k - 1$ into bit $k$ in $pt + qt$ and yielding $f_k(0, t) \oplus f_k(p, t) \oplus f_k(q, t) \oplus f_k(p \oplus q, t) = 1 \ne 0$. Now if $(a, b) \in K(f_k)$, then for every $y \in \F_2^k$ the slices $x \mapsto f_k(x, y)$ and $x \mapsto f_k(x, y \oplus b)$ are simultaneously affine or non-affine, so XOR by $b$ preserves $W_{\le 1} := \{y \in \F_2^k : \mathrm{wt}(y) \le 1\}$. Applying this to $y = 0$ gives $\mathrm{wt}(b) \le 1$; if $b = 2^i$, choosing $y = 2^j \in W_{\le 1}$ ($j \ne i$, using $k \ge 2$) gives $\mathrm{wt}(y \oplus b) = 2$, a contradiction. Thus $b = 0$, and symmetrically $a = 0$.
+\end{proof}
+
+\section[The RM(1,3) carry-transfer operator and single-carry laws]{The $\RM(1,3)$ Carry-Transfer Operator and Single-Carry Laws}\label{sec:carry}
+
+\subsection[Closed-form binary addition carry]{Closed-Form Binary Addition Carry (Proof of Theorem~\ref{thm:add})}
+
+Write $k$-bit addends $x = x_{\mathrm{lo}} + 2^{k-1} x_{\mathrm{hi}}$ and $y = y_{\mathrm{lo}} + 2^{k-1} y_{\mathrm{hi}}$ ($x_{\mathrm{lo}}, y_{\mathrm{lo}} < 2^{k-1}$). The carry-out $c_k$ satisfies the exact MSB carry-propagate/generate identity
+\[
+  c_k(x, y) \;=\; x_{\mathrm{hi}} y_{\mathrm{hi}} \oplus (x_{\mathrm{hi}} \oplus y_{\mathrm{hi}})\,c_{k-1}(x_{\mathrm{lo}}, y_{\mathrm{lo}}).
+\]
+Because the quadratic term $x_{\mathrm{hi}} y_{\mathrm{hi}}$ vanishes under third-order differences and contributes a pure sign in second-order differences, summing analytically over the top bits $(x_{\mathrm{hi}}, y_{\mathrm{hi}})$ and their shift bits yields exact one-step scalar recurrences in \texttt{AdditionCarry.lean} (\texttt{addition\_\allowbreak{}carry\_\allowbreak{}U2\_\allowbreak{}step} and \texttt{addition\_\allowbreak{}carry\_\allowbreak{}U3\_\allowbreak{}step}) for every $k \ge 0$:
+\begin{align*}
+  \mathrm{G}_2\bigl(2(k+1), (-1)^{c_{k+1}}\bigr) &\;=\; 8 \cdot 2^{6k} + 8\,\mathrm{G}_2\bigl(2k, (-1)^{c_k}\bigr)
+  , \\
+  \mathrm{G}_3\bigl(2(k+1), c_{k+1}\bigr) &\;=\; 16 \cdot 2^{8k} + 224 \cdot 2^{2k}\,\mathrm{G}_2\bigl(2k, (-1)^{c_k}\bigr) + 16\,\mathrm{G}_3\bigl(2k, c_k\bigr)
+  .
+\end{align*}
+Solving these two linear recurrences from the base case $k = 0$ ($\mathrm{G}_2 = \mathrm{G}_3 = 1$, giving $\mathrm{G}_2(2, (-1)^{c_1}) = 16$ and $\mathrm{G}_3(2, c_1) = 256$) yields~\eqref{eq:add_u2} and~\eqref{eq:add_u3}:
+\[
+  5 \cdot \Pauli(2k, c_k) \;=\; \bigl(2^{4k-3} + 15 \cdot 2^{k-1} - 7\bigr) \cdot 2^{6k+3} \qquad (\forall k \ge 1).
+\]
+For $k \ge 2$, $2^{4k-3}$ and $2^{k-1}$ are even while $7$ is odd, so $2^{4k-3} + 15 \cdot 2^{k-1} - 7$ is odd and divisible by $5$ (since $2^{4k-3} \equiv 2$, $15 \cdot 2^{k-1} \equiv 0$, $-7 \equiv 3 \pmod 5$), proving that $D_k^{\mathrm{add}}$ is strictly odd and $v_2(\Nodd(c_k)) = 4k + 2$ (\texttt{addition\_\allowbreak{}carry\_\allowbreak{}D\_\allowbreak{}odd}); dividing $\Pauli$ by $32$ via $\Pauli(2k, c_k) = 32\,\Pauli(2k-1, g_k)$ shifts $v_2(\Nodd)$ by $-4$, giving $v_2(\Nodd(g_k)) = 4k - 2$.
+
+\begin{remark}[Comparator Fourier spectrum vs.\ $U^3$]\label{rem:comparator}
+Via $c_k(x, y \oplus (2^k-1)) = \mathrm{GT}_k(x, y) = \mathbf{1}[x > y]$, equation~\eqref{eq:add_u2} also follows in one line from the dyadic Fourier spectrum of $\mathrm{GT}_k$: for each $0 \le r \le k-1$, the $2^{r+1}$ frequency pairs $(\alpha, \beta)$ that agree on the top $r$ bits, differ at bit $k-1-r$, and vanish below bit $k-1-r$ have normalized Fourier magnitude $2^{-(r+1)}$, while the $2^k$ diagonal pairs $\alpha = \beta$ have magnitude $2^{-k}$. Summing fourth powers gives $\sum_{r=0}^{k-1} 2^{r+1} \cdot 16^{-(r+1)} + 2^k \cdot 16^{-k} = \tfrac{1}{7} + \tfrac{6}{7}\cdot 8^{-k}$. Computing $U^3$ (and hence $M_2$) is genuinely non-trivial because directional derivatives $D_a c_k$ couple carries across all bit positions simultaneously.
+\end{remark}
+
+\subsection[General self-dual RM(1,3) carry-transfer spectral theorem]{General Self-Dual $\RM(1,3)$ Carry-Transfer Spectral Theorem}\label{sec:rm13}
+
+To analyze functions in which an $m$-bit addition carry $c_m(u,v) = \mathbf{1}[u+v \ge 2^m]$ interacts with additional low-bit terms---such as the transition column $T_m^{\mathrm{red}}$---we lift the scalar recurrence of Section~3.1 to an exact $256$-state transfer operator (\texttt{TransitionColumn.lean}).
+
+Index the $8$ vertices of the $3$-cube by $\alpha \in \{0, \dots, 7\}$, corresponding to subsets of the three shift directions $(h_1, h_2, h_3)$. For any $8$-bit mask $J \in \{0, \dots, 255\}$ selecting a subset of cube vertices, and any base function $v(J)$ summing over the lower carry stages, let
+\[
+  \mathrm{carrySubSum}(r, J, C) \;:=\; \sum_{(u, h_1, h_2, h_3) \in (\F_2^r)^4} \sum_{(v, k_1, k_2, k_3) \in (\F_2^r)^4} (-1)^{\sum_{\alpha \in J} \mathbf{1}[u^{(\alpha)} + v^{(\alpha)} + C_\alpha \ge 2^r]},
+\]
+where $(u^{(\alpha)}, v^{(\alpha)})$ are the $8$ cube corners of $(u, v)$ and $C \in \{0, \dots, 255\}$ encodes arbitrary carry-in bits $C_\alpha \in \{0,1\}$ at the bottom of the $r$-bit adder.
+
+Splitting off the most significant bit of $(u, v, h_1, h_2, h_3, k_1, k_2, k_3)$ produces $16$ pairs of top-bit vectors $(x, y) \in \RM(1,3) \times \RM(1,3)$, where $\RM(1,3) \subset \F_2^8$ is the $16$-element first-order Reed--Muller code (all affine functions on $\F_2^3$, equivalently the $[8,4,4]$ extended Hamming code). On each vertex $\alpha$, the MSB carry bit is $x_\alpha y_\alpha \oplus (x_\alpha \oplus y_\alpha)\,c_{r-1}^{(\alpha)}$. Setting $M := x \oplus y \in \RM(1,3)$ and summing $(-1)^{\langle J, x \cdot y \rangle}$ over $x \in \RM(1,3)$ at fixed $M$ collapses via the self-duality $\RM(1,3)^\perp = \RM(1,3)$ (\texttt{rmCode\_self\_dual}):
+\[
+  \sum_{c \in \RM(1,3)} (-1)^{\langle K, c \rangle} \;=\; 16 \cdot \mathbf{1}\bigl[K \in \RM(1,3)\bigr],
+\]
+because $x \cdot (x \oplus M) = x \cdot (\mathbf{1} \oplus M)$ is linear in $x$. Consequently, every non-vanishing transition has weight $+16$ (with no negative interference), giving the exact one-step transfer operator (\texttt{carrySubSum\_step})
+\begin{equation}\label{eq:rm_op}
+  \mathrm{carrySubSum}(r+1, J, C) \;=\; 16 \sum_{\substack{M \in \RM(1,3) \\ J \cap \overline{M} \in \RM(1,3)}} \mathrm{carrySubSum}(r, J \cap M, C).
+\end{equation}
+Notice that $J \cap M \subseteq J$ with strict containment unless $J \subseteq M$, so the $256 \times 256$ operator $P$ defined by $(Pv)(J) := 16 \sum_{M \in \RM(1,3),\, J \cap \overline{M} \in \RM(1,3)} v(J \cap M)$ is lower-triangular with respect to subset inclusion $J' \subseteq J$. Its diagonal entries have a direct geometric meaning: $\#\{M \in \RM(1,3) : J \subseteq M\} = 2^{3 - d(J)}$, where $d(J) \in \{-1, 0, 1, 2, 3\}$ is the affine dimension of the vertex subset $J \subseteq \F_2^3$ ($d(\emptyset) := -1$), giving
+\[
+  P_{J, J} \;=\; 16 \cdot 2^{3 - d(J)} \;=\; 256 \cdot 2^{-(1 + d(J))} \;\in\; \{256, 128, 64, 32, 16\}
+\]
+with multiplicities $1, 8, 28, 70, 149$. Both diagonalizability (the absence of polynomial $r \cdot \lambda^r$ Jordan terms) and the denominator $105 = 3 \cdot 5 \cdot 7$ have a clean geometric explanation. For any strict transition $J \to J \cap M$ ($M \in \RM(1,3)$, $J \not\subseteq M$), either $J \cap M = \emptyset$ ($d = -1 < d(J)$) or $M$ is an affine hyperplane not containing $\mathrm{aff}(J)$, so $d(J \cap M) < d(J)$ strictly. Ordering masks by affine dimension therefore makes $P$ block-triangular with \emph{scalar} diagonal blocks of five distinct values $\{256, 128, 64, 32, 16\}$, so $(P - 256)(P - 128)(P - 64)(P - 32)(P - 16) = 0$ (killing one dimension block per factor). Moreover, in $\widetilde{P} := P/16$ (diagonal values $\{16, 8, 4, 2, 1\}$), every strict step removes a nonempty codeword $J \cap \overline{M} \in \RM(1,3)$ of weight at least~$4$: a nonempty target from a proper source ($|J| \le 7$, $d = 3$, diagonal~$1$) has size $1, 2,$ or $3$ (diagonal $8, 4,$ or $2$), introducing eigenvalue-gap denominators $7, 3,$ or $1$; an affine plane ($d = 2$, diagonal~$2$) reaches $\emptyset$ (diagonal~$16$) twice ($M \in \{\emptyset, \overline{J}\}$), costing $2/(16 - 2) = 1/7$; and the full cube ($d = 3$, diagonal~$1$) reaches $\emptyset$ once and each of the $14$ planes once (gap $2 - 1 = 1$), costing $(1 + 14 \cdot \tfrac{1}{7})/(16 - 1) = 1/5$. Hence $D = 105 = \mathrm{lcm}(3, 5, 7)$ clears all denominators, making the scaled projectors $E_\lambda$ ($105$ times the idempotent projectors $E_\lambda / 105$) integral (\texttt{P\_\allowbreak{}fast\_\allowbreak{}iter\_\allowbreak{}spectral}):
+\begin{equation}\label{eq:spectral}
+  105 \cdot (P^r v)(J) \;=\; E_{256}(v, J)\,256^r + E_{128}(v, J)\,128^r + E_{64}(v, J)\,64^r + E_{32}(v, J)\,32^r + E_{16}(v, J)\,16^r.
+\end{equation}
+Dividing by $256^r$ gives the normalized spectrum $\{1, 1/2, 1/4, 1/8, 1/16\}$ and proves Theorem~\ref{thm:trans}(b). In particular, for addition itself ($J = 255$, $C = 0$), $E_{256}(v_0, 255) = 21\,v_0(0) = \tfrac{105}{5}\,v_0(0)$, immediately yielding $\lim_{k\to\infty} M_2(c_k) = \log_2 5$.
+
+\begin{corollary}[Exponential saturation of single-carry gadget families]\label{cor:single_carry}
+Fix $r_0 \ge 0$, $s \ge 0$, and a Boolean gadget $G : \F_2^s \times \F_2^{r_0} \times \F_2^{r_0} \times \F_2 \to \F_2$. For every $m \ge r_0$, define $f_m : \F_2^s \times \F_2^m \times \F_2^m \to \F_2$ by
+\[
+  f_m(w, u, v) \;:=\; G\bigl(w,\, u \bmod 2^{r_0},\, v \bmod 2^{r_0},\, c_m(u, v)\bigr),
+\]
+so that the upper $m - r_0$ bit pairs of $(u, v)$ enter $f_m$ exclusively through the single carry $c_m(u, v)$. Then there exist rational constants $a_0, a_1, a_2, a_3, a_4 \in \Z[1/105] \cdot 2^{-5(s+2r_0)}$ (independent of $m$) such that for all $m \ge r_0$,
+\[
+  2^{-M_2(f_m)} \;=\; a_0 + a_1\,2^{-m} + a_2\,4^{-m} + a_3\,8^{-m} + a_4\,16^{-m}.
+\]
+\end{corollary}
+\begin{proof}
+Write $G(z_{\mathrm{lo}}, c) = G_0(z_{\mathrm{lo}}) \oplus c \cdot G_1(z_{\mathrm{lo}})$ where $z_{\mathrm{lo}} = (w, u_{\mathrm{lo}}, v_{\mathrm{lo}})$, and split $u = u_{\mathrm{lo}} + 2^{r_0} u_{\mathrm{hi}}$, $v = v_{\mathrm{lo}} + 2^{r_0} v_{\mathrm{hi}}$ so $c_m(u, v) = \mathbf{1}[u_{\mathrm{hi}} + v_{\mathrm{hi}} + c_{r_0}(u_{\mathrm{lo}}, v_{\mathrm{lo}}) \ge 2^{m-r_0}]$. Conditioning the $3$-cube sum $\mathrm{G}_3(s + 2m, f_m)$ on the bottom cube of $z_{\mathrm{lo}}$ fixes a sign $(-1)^{\sum_\alpha G_0(z_{\mathrm{lo}}^{(\alpha)})}$, a mask $J = \{\alpha : G_1(z_{\mathrm{lo}}^{(\alpha)}) = 1\}$, and a carry-in mask $C_\alpha = c_{r_0}(u_{\mathrm{lo}}^{(\alpha)}, v_{\mathrm{lo}}^{(\alpha)})$, reducing the sum over $(u_{\mathrm{hi}}, v_{\mathrm{hi}})$ to $\mathrm{carrySubSum}(m - r_0, J, C)$ and applying~\eqref{eq:thm_spectral}.
+\end{proof}
+
+\subsection[Proof of the transition-column law]{Proof of the Transition-Column Law (Theorem~\ref{thm:trans}(c))}
+
+For $m \ge 2$ and $0 \le x, y < 2^{m+1}$, split off the top bits $x = u + 2^m U$, $y = v + 2^m V$ ($0 \le u, v < 2^m$) and apply the CNOT substitution $(U, V) \mapsto (U, S := U \oplus V)$: expanding $(2^m x + 1)(2^m y + 1) \bmod 2^{2m+2}$ produces the quadratic terms $U \oplus US \oplus u_0 v_1 \oplus u_1 v_0$ plus the three-bit carry interaction at bit~$2m$, leaving the $(2m+1)$-qubit majority function
+\[
+  T_m^{\mathrm{red}}(S, u, v) \;=\; \mathrm{Maj}\bigl(S,\, u_0 v_0,\, c_m(u, v)\bigr)
+  \;=\; S u_0 v_0 \oplus (S \oplus u_0 v_0)\,c_m(u, v),
+\]
+with $\Pauli(2m+2, T_m) = 32\,\Pauli(2m+1, T_m^{\mathrm{red}})$ (\texttt{pauli4Sum\_\allowbreak{}transCoreFn\_\allowbreak{}eq\_\allowbreak{}32\_\allowbreak{}transRedFn}). Writing $u = u_0 + 2 u_{\mathrm{hi}}$ and $v = v_0 + 2 v_{\mathrm{hi}}$ ($u_{\mathrm{hi}}, v_{\mathrm{hi}} < 2^{m-1}$), we have $c_m(u, v) = \mathbf{1}[u_{\mathrm{hi}} + v_{\mathrm{hi}} + u_0 v_0 \ge 2^{m-1}]$. Thus $T_m^{\mathrm{red}}$ depends on $(u_{\mathrm{hi}}, v_{\mathrm{hi}})$ \emph{solely} through the single $(m-1)$-bit carry with carry-in mask $C_\alpha = u_0^{(\alpha)} v_0^{(\alpha)}$ and sign-coupling mask $I_\alpha = S^{(\alpha)} \oplus u_0^{(\alpha)} v_0^{(\alpha)}$ (\texttt{gowers3Sum\_\allowbreak{}transRedFn\_\allowbreak{}eq\_\allowbreak{}botSum}). Applying~\eqref{eq:spectral} with $r = m - 1$ immediately produces an exact formula in $\{1, 2^{-m}, 4^{-m}, 8^{-m}, 16^{-m}\}$. Moreover, because $S \oplus u_0 v_0$ has algebraic degree~$2$, its truth table on every $3$-cube has \emph{even} Hamming weight $|I|$ (\texttt{botIMask\_\allowbreak{}pop8\_\allowbreak{}even}), which forces the $128$-eigenvalue projection $E_{128}$ to vanish identically on every bottom configuration. Summing the remaining four exact rational spectral projections over all bottom $(S, u_0, v_0)$ cube configurations yields~\eqref{eq:trans_u3} (\texttt{transition\_\allowbreak{}column\_\allowbreak{}U3\_\allowbreak{}exact}, \texttt{transition\_\allowbreak{}column\_\allowbreak{}pauli4\_\allowbreak{}exact}):
+\[
+  5 \cdot \Pauli(2m+1, T_m^{\mathrm{red}}) \;=\; \bigl(11 \cdot 2^{4m} + 210 \cdot 2^{2m} + 660 \cdot 2^m + 224\bigr) \cdot 2^{6m} \qquad (\forall m \ge 1).
+\]
+Factoring out $32 = 2^5$ gives $11 \cdot 2^{4m-5} + 105 \cdot 2^{2m-4} + 165 \cdot 2^{m-3} + 7$. For every $m \ge 4$, the first three terms are even and $+7$ is odd, proving $D_m^{\mathrm{tr}}$ odd and $v_2(\Nodd(T_m^{\mathrm{red}})) = 4m + 3$ (\texttt{transition\_\allowbreak{}column\_\allowbreak{}D\_\allowbreak{}odd}). At $m = 3$, $m - 3 = 0$ makes $165 \cdot 2^0 + 7 = 172$ even, triggering an accidental cancellation $11 \cdot 2^7 + 105 \cdot 4 + 172 = 2000 = 16 \cdot 125$, so $2^4$ cancels out and leaves $2^{M_2(T_3)} = 2^8/25$ (\texttt{transition\_\allowbreak{}column\_\allowbreak{}m3\_\allowbreak{}256\_\allowbreak{}25}). Table~\ref{tab:single_carry} records the exact sequences for $c_k$ and $T_m^{\mathrm{red}}$.
+
+\begin{table}[!htbp]
+\centering
+\caption{Exact single-carry sequences: binary addition carry $c_k$ ($g_k$ on $2k-1$ qubits, Theorem~\ref{thm:add}) and transition column $T_m^{\mathrm{red}}$ ($2m+1$ qubits, $k=2m+1$, Theorem~\ref{thm:trans}). All entries are proved in Lean~4 and verified bit-exactly by \texttt{scripts/\allowbreak{}gpu\_\allowbreak{}exact\_\allowbreak{}pauli4.py}.}
+\label{tab:single_carry}
+\smallskip
+\small
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}rrrrrr|rrrrrr@{}}
+\toprule
+\multicolumn{6}{c|}{Addition Carry $c_k$ / $g_k$ ($\lim M_2 = \log_2 5 \approx 2.32193$)} &
+\multicolumn{6}{c}{Transition Column $T_m^{\mathrm{red}}$ ($\lim M_2 = \log_2\frac{160}{11} \approx 3.86250$)} \\
+\midrule
+$k$ & $n_g$ & $2^{M_2(c_k)}$ & $v_2(\Nodd(g_k))$ & $M_2$ & $\Delta M_2$ &
+$m$ & $k$ & $2^{M_2(T_m)}$ & $v_2(\Nodd(T_m^{\mathrm{red}}))$ & $M_2$ & $\Delta M_2$ \\
+\midrule
+1 &  1 & $1$ & --- & $0.00000$ & --- & 1 &  3 & $1$ & --- & $0.00000$ & --- \\
+2 &  3 & $2^5 / 11$ & $6$ & $1.54057$ & $+1.5406$ & 2 &  5 & $2^9 / 113$ & $10$ & $2.17982$ & $+2.1798$ \\
+3 &  5 & $2^9 / 113$ & $10$ & $2.17982$ & $+0.6393$ & 3 &  7 & $2^8 / 25$ & $19$ & $3.35614$ & $+1.1763$ \\
+4 &  7 & $2^{13} / 1{,}661$ & $14$ & $2.30216$ & $+0.1223$ & 4 &  9 & $2^{16} / 4{,}909$ & $19$ & $3.73879$ & $+0.3826$ \\
+5 &  9 & $2^{17} / 26{,}261$ & $18$ & $2.31937$ & $+0.0172$ & 5 & 11 & $2^{20} / 73{,}567$ & $23$ & $3.83323$ & $+0.0944$ \\
+6 & 11 & $2^{21} / 419{,}525$ & $22$ & $2.32160$ & $+0.0022$ & 6 & 13 & $2^{24} / 1{,}159{,}075$ & $27$ & $3.85546$ & $+0.0222$ \\
+7 & 13 & $2^{25} / 6{,}711{,}077$ & $26$ & $2.32189$ & $+0.0003$ & 7 & 15 & $2^{28} / 18{,}476{,}971$ & $31$ & $3.86078$ & $+0.0053$ \\
+8 & 15 & $2^{29} / 107{,}374{,}565$ & $30$ & $2.32192$ & $+0.0000$ & 8 & 17 & $2^{32} / 295{,}366{,}075$ & $35$ & $3.86207$ & $+0.0013$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection[Single-carry boundary and exact offset-two law]{Quadratic-Phase Single-Carry Boundary ($k \le 3m$) and Exact Offset $j = 2$ Law}\label{sec:j2}
+
+Fix any offset $j \ge 1$ and allow $m \ge j$ (so $2m + 1 \le k = 2m + j \le 3m$, \emph{including} the endpoint $m = j$). For $0 \le x, y < 2^{m+j}$, split $x = u + 2^m X$ and $y = v + 2^m Y$ with $0 \le u, v < 2^m$ and $0 \le X, Y < 2^j$, and set $a := x \bmod 2^j = u \bmod 2^j$ and $b := y \bmod 2^j = v \bmod 2^j$. Since $2j \ge j + 1$, expanding $x = a + 2^j x_{\ge j}$ and $y = b + 2^j y_{\ge j}$ modulo $2^{j+1}$ gives
+\[
+  xy \;\equiv\; ab + 2^j\bigl(x_j y_0 + y_j x_0\bigr) \pmod{2^{j+1}},
+\]
+where $x_i = \mathrm{bit}_i(x)$ and $y_i = \mathrm{bit}_i(y)$. Because $2^j(x_j y_0 + y_j x_0)$ affects only bit~$j$ modulo $2^{j+1}$, we obtain for all $m \ge j \ge 1$:
+\begin{equation}\label{eq:single_carry_boundary}
+  \mathrm{bit}_{2m+j}\bigl((2^m x + 1)(2^m y + 1)\bigr)
+  \;=\; \mathrm{bit}_j\bigl(c_m(u, v) + X + Y + ab\bigr) \;\oplus\; x_j y_0 \;\oplus\; y_j x_0.
+\end{equation}
+Crucially, $x_j y_0 \oplus y_j x_0$ has algebraic degree~$2$ even at the endpoint $m = j$ (where $x_j = X_0$ and $y_j = Y_0$), so it is Clifford-removable; the remaining function $\mathrm{bit}_j(c_m(u, v) + X + Y + ab)$ satisfies Corollary~\ref{cor:single_carry} with $r_0 = j$ and $w = (X, Y)$ for \emph{all} $m \ge j$ (with $m - j = 0$ propagated upper pairs at $m = j$). Evaluating the exact spectral projections at $j = 2$ yields a second closed-form family bridging $m \ge 3$ directly to $h_6$:
+
+\begin{proposition}[Exact offset-$j = 2$ single-carry law]\label{prop:j2_exact}
+For every $m \ge 2$, let $F_m(x, y) := \mathrm{bit}_{2m+2}((2^m x + 1)(2^m y + 1))$ on $2(m+2)$ qubits, with $(2m+3)$-qubit reduced core $F_m^{\mathrm{red}} := h_{2m+2}^{(m)}$. Then
+\begin{equation}\label{eq:j2_u3}
+  2^{-M_2(F_m)} \;=\; \frac{5{,}939}{163{,}840}
+  + \frac{87}{4{,}096}\,2^{-m}
+  + \frac{2{,}457}{4{,}096}\,4^{-m}
+  + \frac{2{,}271}{2{,}048}\,8^{-m}
+  + \frac{419}{2{,}560}\,16^{-m},
+\end{equation}
+so $\lim_{m \to \infty} M_2(F_m) = \log_2(163{,}840 / 5{,}939) \approx 4.785924$. Writing~\eqref{eq:j2_u3} over $5 \cdot 2^{15+4m}$ gives numerator $N_2(m) = 5{,}939 \cdot 2^{4m} + 435 \cdot 2^{3m+3} + 12{,}285 \cdot 2^{2m+3} + 11{,}355 \cdot 2^{m+4} + 419 \cdot 2^6$:
+\begin{enumerate}[label=(\alph*),leftmargin=2.2em,itemsep=0.1em]
+  \item For every $m \ge 3$, $v_2(419 \cdot 2^6) = 6 < m + 4$ is uniquely minimal, so $D_m^{(2)} := N_2(m)/(5 \cdot 2^6)$ is strictly odd, $2^{M_2(F_m)} = 2^{4m+9}/D_m^{(2)}$ in lowest terms, and $v_2(\Nodd(F_m^{\mathrm{red}})) = 4m + 2$ ($2^{21}/105{,}869$, $2^{25}/1{,}348{,}643$, $2^{29}/20{,}150{,}015$, $2^{33}/315{,}519{,}863$ at $m = 3, 4, 5, 6$).
+  \item At the endpoint $m = 2$ ($k = 6$, $F_2^{\mathrm{red}} = h_6$), the last two valuations tie ($m + 4 = 6$) and the last three terms sum to $128 + 192 + 192 \equiv 0 \pmod{2^8}$, giving the full numerator valuation~$8$ ($N_2(2) = 5 \cdot 3{,}179 \cdot 2^8$), $2^{M_2(h_6)} = 2^{15}/3{,}179$, and $v_2(\Nodd(h_6)) = 12$.
+\end{enumerate}
+\end{proposition}
+\begin{proof}
+In~\eqref{eq:single_carry_boundary} at $j = 2$, write $X = X_0 + 2 X_1$ and $Y = Y_0 + 2 Y_1$: since $X + Y = (X_0 + Y_0) + 2(X_1 \oplus Y_1) + 4 X_1 Y_1$, applying the CNOT $(X_1, Y_1) \mapsto (X_1, S := X_1 \oplus Y_1)$ removes the quadratic phase $X_1 \oplus X_1 S$ and dummy qubit $X_1$, leaving a $7$-bit bottom space $(a, b, \tilde{X}, \tilde{Y}) \in \{0,1,2,3\}^3 \times \{0,1\}$ ($\tilde{X} = X_0 + 2S$, $\tilde{Y} = Y_0$) with $t := \tilde{X} + \tilde{Y} + ab$, $G_0 = \mathrm{bit}_2(t)$, $G_1 = \mathbf{1}[t \bmod 4 = 3]$, and $C = \mathbf{1}[a + b \ge 4]$. Applying~\eqref{eq:thm_spectral} at $r = m - 2$ expresses $2^{-M_2(F_m)}$ as a linear combination of $\{1, 2^{-m}, 4^{-m}, 8^{-m}, 16^{-m}\}$ whose five rational coefficients are determined directly by summing the exact integral projections $E_\lambda(v_C, J)$ over all $128^4 = 268{,}435{,}456$ bottom $3$-cubes (grouped by reduced row echelon affine flats of dimension $d \le 3$, each carrying multiplicity $2^d \prod_{i=0}^{d-1}(8 - 2^i)$, executed with zero table fitting by \texttt{derive\_\allowbreak{}j2\_\allowbreak{}spectral\_\allowbreak{}closed\_\allowbreak{}form()} in \texttt{scripts/\allowbreak{}gpu\_\allowbreak{}exact\_\allowbreak{}pauli4.py}). Divisibility by $5$ holds since $N_2(m) \equiv 4 \cdot 1 + 0 + 0 + 0 + 4 \cdot 4 = 20 \equiv 0 \pmod 5$, and parts~(a)--(b) follow immediately from the term valuations.
+\end{proof}
+
+\section[Low-column multiplication through bit five]{Low-Column Multiplication Is Addition ($k \le 5$)}\label{sec:lowcols}
+
+For odd $p = 1 + \sum_{j \ge 1} p_j 2^j$ and $q = 1 + \sum_{j \ge 1} q_j 2^j$, direct expansion modulo $16$ gives $M_1 = p_1 \oplus q_1$ (with carry $p_1 q_1$ into bit~$2$), $M_2 = p_2 \oplus q_2$ (since the carry $p_1 q_1$ cancels the partial product $p_1 q_1$ modulo~$2$ and forwards $p_1 q_1 + p_2 q_2$ into bit~$3$), and $M_3 = p_3 \oplus q_3 \oplus p_1 q_1 \oplus p_1 q_2 \oplus p_2 q_1 \oplus p_2 q_2 = p_3 \oplus q_3 \oplus (p_1 \oplus p_2)(q_1 \oplus q_2)$. Because $M_1, M_2, M_3$ all have algebraic degree at most~$2$, $M_2(M_{k,b}) = 0$ for $k = 1, 2, 3$ (\texttt{Column4Ignition.lean}).
+
+At $k = 4$, the irreducible $3$-qubit core~\eqref{eq:hk_def} is $h_4(S, u_{\mathrm{lo}}, v_{\mathrm{lo}}) = \mathrm{bit}_4((4u_{\mathrm{lo}}+1)(4v_{\mathrm{lo}}+1) + 8S)$ with $u_{\mathrm{lo}}, v_{\mathrm{lo}} \in \{0, 1\}$. Since $(4u_{\mathrm{lo}}+1)(4v_{\mathrm{lo}}+1) = 1 + 4(u_{\mathrm{lo}}+v_{\mathrm{lo}}) + 16 u_{\mathrm{lo}} v_{\mathrm{lo}}$, we obtain (\texttt{col4\_bridge\_exact})
+\[
+  h_4(S, u_{\mathrm{lo}}, v_{\mathrm{lo}}) \;=\; u_{\mathrm{lo}} v_{\mathrm{lo}} \oplus S \cdot u_{\mathrm{lo}} v_{\mathrm{lo}} \;\equiv\; S \cdot u_{\mathrm{lo}} v_{\mathrm{lo}} \;=\; g_2(S, u_{\mathrm{lo}}, v_{\mathrm{lo}}) \pmod{\deg \le 2}.
+\]
+Thus Column~$4$ of odd multiplication is literally the $2$-bit adder carry $c_2$ (equivalently, $|\psi_{M_{4,4}}\rangle \cong |\mathrm{CCZ}\rangle \otimes |+\rangle^{\otimes 3}$), giving $2^{M_2(M_{4,b})} = 32/11$ directly from Theorem~\ref{thm:add}.
+
+At $k = 5$, $\mathrm{core}_5(u', v') = \mathrm{bit}_5((4u'+1)(4v'+1))$ on $6$ bits ($u', v' \in \{0,\dots,7\}$) satisfies an exact Clifford equivalence to the $3$-bit adder carry $c_3(x, y)$ (\texttt{core5\_\allowbreak{}equiv\_\allowbreak{}addCarry3\_\allowbreak{}exact}): under the invertible affine map $L_5(u', v') \oplus (1,1,1,0,0,0) \in \mathrm{AGL}_6(\F_2)$ given by
+\[
+  x = \bigl(1 \oplus u'_0 \oplus u'_2 \oplus v'_1 \oplus v'_2,\; 1 \oplus u'_2 \oplus v'_0 \oplus v'_2,\; 1 \oplus u'_1 \oplus v'_2\bigr),
+  \qquad
+  y = \bigl(v'_0,\; v'_0 \oplus v'_1,\; u'_2\bigr),
+\]
+the difference $\mathrm{core}_5(u', v') \oplus c_3(x, y)$ equals the $11$-term quadratic polynomial $Q_5(u', v') = u'_2 \oplus u'_1 u'_2 \oplus v'_0 \oplus u'_0 v'_0 \oplus u'_2 v'_0 \oplus v'_1 \oplus u'_0 v'_1 \oplus u'_1 v'_1 \oplus u'_2 v'_1 \oplus v'_0 v'_2 \oplus v'_1 v'_2$ (\texttt{isQuadratic\_Q5}). Applying \texttt{pauli4Sum\_\allowbreak{}affine\_\allowbreak{}bij}, \texttt{pauli4Sum\_\allowbreak{}add\_\allowbreak{}quadratic}, and Theorem~\ref{thm:add} proves $\Pauli(5, h_5) = \Pauli(5, g_3)$ and $2^{M_2(M_{5,b})} = 512/113$ for all $b \ge 5$ inside Lean~4 (\texttt{column5\_\allowbreak{}exact\_\allowbreak{}magic\_\allowbreak{}all\_\allowbreak{}b}). Hence \emph{both} $32/11$ and $512/113$ are addition-carry numbers rather than genuine multi-carry multiplication numbers.
+
+We also determine the exact stabilizer rank $\chi(|\psi\rangle)$---the minimum $r \ge 1$ such that $|\psi\rangle = \sum_{j=1}^r c_j |s_j\rangle$ for stabilizer states $|s_j\rangle$~\cite{BravyiGosset2016,Bravyi2019}---for Columns~$4$ and~$5$. (Note that $M_2$ does not obey $M_2(|\psi\rangle) \le 2\log_2 \chi(|\psi\rangle)$ in general: for example, $(|0^n\rangle + |+^n\rangle)/\sqrt{2 + 2^{1-n/2}}$ has $\chi = 2$ while $M_2 > 2$ for all $n \ge 6$.)
+
+\begin{proposition}[Two-term stabilizer criterion and exact low-column stabilizer ranks]\label{prop:chi2}
+Let $f : \F_2^n \to \F_2$ satisfy $\deg(f) \ge 3$. Then $\chi(|\psi_f\rangle) = 2$ if and only if either:
+\begin{enumerate}[label=(\alph*),leftmargin=2.2em,itemsep=0.1em]
+  \item $f(x) = Q(x) \oplus \mathbf{1}_A(x)$ for some polynomial $Q$ with $\deg(Q) \le 2$ and an affine subspace $A \subset \F_2^n$ of codimension $r = n - \dim A \ge 3$ (so $|\psi_f\rangle$ is Clifford-equivalent to $|C^{r-1}Z\rangle \otimes |+\rangle^{\otimes (n-r)}$); or
+  \item there exists a non-constant affine function $L : \F_2^n \to \F_2$ such that $\deg(f|_{L=0}) \le 2$ and $\deg(f|_{L=1}) \le 2$.
+\end{enumerate}
+Consequently, $\chi(|\psi_{M_{4,b}}\rangle) = 2$ ($\forall b \ge 4$), $\chi(|\psi_{M_{5,b}}\rangle) = 3$ ($\forall b \ge 5$), $\chi(|\psi_{c_k}\rangle) = \chi(|\psi_{\mathrm{GT}_k}\rangle) \ge 3$ ($\forall k \ge 3$), and $\chi(|\psi_{M_{6,b}}\rangle) \ge 3$ ($\forall b \ge 6$).
+\end{proposition}
+\begin{proof}
+Sufficiency is immediate: in~(a), $(-1)^f = (-1)^Q - 2\,\mathbf{1}_A (-1)^Q$; in~(b), $(-1)^f$ splits across the complementary hyperplanes $\{L = 0\}$ and $\{L = 1\}$. For necessity, by the Dehaene--De~Moor normal form~\cite{DehaeneDeMoor2003,Labib2022}, every stabilizer state has amplitudes proportional to $\mathbf{1}_A(x)\,i^{q(x)}$ on an affine subspace $A \subseteq \F_2^n$, where $q : \F_2^n \to \Z_4$ has the form $q(x) \equiv c_0 + \sum_{j=1}^n \ell_j x_j + 2 Q_0(x) \pmod 4$ ($\ell_j \in \Z_4$, $\deg Q_0 \le 2$). Because CNOT+$X$ circuits preserve this form and map any $d$-dimensional affine subspace $B \subseteq \F_2^n$ to $\F_2^d \times \{0\}^{n-d}$, two facts hold on every affine subspace $B$: (i)~if $q|_B \equiv \varepsilon \pmod 2$ is constant modulo~$2$, all linear $\Z_4$ coefficients on $B$ are even, so $i^{q(x)} = i^\varepsilon (-1)^{Q_B(x)}$ with $\deg(Q_B) \le 2$ on $B$; (ii)~if $q|_B$ takes only two adjacent values $\{c_1, c_1 + 1\} \pmod 4$, then $(q - c_1) \bmod 4 = (q - c_1) \bmod 2$ is affine ($\deg \le 1$) on $B$.
+
+Suppose $(-1)^{f(x)} = \alpha\,\mathbf{1}_{A_1}(x)\,i^{q_1(x)} + \beta\,\mathbf{1}_{A_2}(x)\,i^{q_2(x)}$ with $\alpha, \beta \ne 0$. Since $(-1)^{f(x)} \ne 0$ everywhere, $A_1 \cup A_2 = \F_2^n$:
+\begin{itemize}[leftmargin=1.8em,itemsep=0.1em]
+  \item \emph{$A_1, A_2$ both proper:} $|A_1| + |A_2| \le 2^n$ forces complementary hyperplanes $\{L = 0\}, \{L = 1\}$. Fixing $x_t \in A_t$, $i^{q_t(x) - q_t(x_t)} = (-1)^{f(x) \oplus f(x_t)} \in \{\pm 1\}$ shows $q_t|_{A_t}$ is constant modulo~$2$, giving~(b) by~(i).
+  \item \emph{$A_2 = \F_2^n$, $A_1 = A$ proper:} Fixing $x_0 \in A^c$, $(-1)^{f(x)} = \beta\,i^{q_2(x)}$ on $A^c$ forces $|\beta| = 1$ and shows that the affine Boolean function $m(x) := (q_2(x) - q_2(x_0)) \bmod 2$ vanishes on $A^c$. If $m \equiv 0$ on $\F_2^n$, then $\beta\,i^{q_2(x)} = (-1)^{Q(x)}$ ($\deg Q \le 2$) by~(i), and on $A$ constant nonzero modulus $|\alpha| = |(-1)^{f(x)} - (-1)^{Q(x)}| \in \{0, 2\}$ forces $f = Q \oplus \mathbf{1}_A$ ($\mathrm{codim}(A) \ge 3$ since $\deg f \ge 3$), giving~(a). Otherwise $m^{-1}(0) \supseteq A^c$ forces $\dim A = n - 1$, $A^c = \{m = 0\}$, and $A = \{m = 1\}$; then $\deg(f|_{m=0}) \le 2$ by~(i), while on $A$ we have $\beta\,i^{q_2(x)} = s_0 i (-1)^{Q_2(x)}$ ($s_0 \in \{\pm 1\}$, $\deg Q_2 \le 2$) and $\alpha\,i^{q_1(x) - 2 Q_2(x)} = (-1)^{f(x) \oplus Q_2(x)} - s_0 i \in \{1 - s_0 i, -1 - s_0 i\}$. Since $(-1 - s_0 i)/(1 - s_0 i) = -s_0 i$, $(q_1 - 2 Q_2)|_A$ takes two adjacent values modulo~$4$, so $f \oplus Q_2$ is affine on $A$ by~(ii), giving~(b).
+  \item \emph{$A_1 = A_2 = \F_2^n$:} Set $\Delta(x) := (q_2(x) - q_1(x)) \bmod 4$. For every $x$, $z(x) := (-1)^{f(x)} i^{-q_1(x)} = \alpha + \beta\,i^{\Delta(x)}$ lies in $\{|z| = 1\} \cap \{|z - \alpha| = |\beta|\}$, which contains at most two points ($\alpha, \beta \ne 0$). Because $\deg(f) \ge 3$, $\Delta$ cannot be constant and therefore takes two values modulo~$4$. If they are adjacent $\{c_1, c_1 + 1\}$, $L := (\Delta - c_1) \bmod 4$ is non-constant affine by~(ii) and $z(x)$ is constant on each $\{L = t\}$, giving~(b) by~(i). If they are opposite $\{c_1, c_1 + 2\}$, write $\Delta \equiv c_1 + 2g \pmod 4$ and $w := \beta\,i^{c_1} \ne 0$: the two values $z_\pm = \alpha \pm w \in \{\pm 1, \pm i\}$ satisfy $z_+ + z_- = 2\alpha \ne 0$ (non-antipodal), so $z_- / z_+ \in \{\pm i\}$. Thus $q_1(x) \bmod 2$ flips parity with $g(x)$, making $L := g$ non-constant affine and again giving~(b) by~(i).
+\end{itemize}
+
+To apply the criterion, note that projecting dummy $|+\rangle$ qubits preserves stabilizer rank, so $\chi(|\psi_{M_{k,b}}\rangle) = \chi(|\psi_{h_k}\rangle)$ ($k \ge 4$) and $\chi(|\psi_{c_k}\rangle) = \chi(|\psi_{g_k}\rangle)$ ($k \ge 2$). At $k = 4$, $h_4 = u_{\mathrm{lo}} v_{\mathrm{lo}} \oplus S u_{\mathrm{lo}} v_{\mathrm{lo}}$ satisfies~(a), so $\chi(|\psi_{M_{4,b}}\rangle) = 2$ (matching \texttt{column4\_\allowbreak{}two\_\allowbreak{}leaf\_\allowbreak{}clifford}). In case~(a), keeping the $a = 0, b = 0$ term $2^{4r}$ and the $2^r - 1$ shifts $a \ne 0$ at $b = 0$ (where $\WHT_r((-1)^{D_a \mathbf{1}_{\{1^r\}}})[0] = 2^r - 4$) gives $2^{M_2(C^{r-1}Z)} = 32/11 < 4$ at $r = 3$, while for $r \ge 4$ ($t := 2^{-r} \le 1/16$) we have $\Pauli(r, \mathbf{1}_{\{1^r\}})/2^{5r} > t + (1 - t)(1 - 4t)^4 \ge \tfrac{1471}{4096} > \tfrac{11}{32}$ (since the derivative $1 - (1 - 4t)^3(17 - 20t) < 0$ on $(0, 1/16]$), proving $2^{M_2(C^{r-1}Z)} \le 32/11 < 4$ for every $r \ge 3$. For $g_k(S, x, y) = S \cdot c_{k-1}(x, y)$ ($k \ge 3$), Theorem~\ref{thm:add} gives $2^{M_2(g_k)} \ge 512/113 > 4$, ruling out~(a); and for any non-constant affine $L(S, x, y)$, either $L = \ell(x, y)$ (requiring $\deg(c_{k-1}|_{\ell=t}) \le 1$ for $t = 0, 1$, whence $c_{k-1} = (1 \oplus \ell)A_0 \oplus \ell A_1$ has degree $\le 2$) or $L = S \oplus \ell(x, y)$ (whence $g_k|_{L=0} \oplus g_k|_{L=1} = \ell c_{k-1} \oplus (1 \oplus \ell) c_{k-1} = c_{k-1}$ would have degree $\le 2$), both contradicting $\deg(c_{k-1}) = k \ge 3$. Thus $\chi(|\psi_{g_k}\rangle) \ge 3$ for all $k \ge 3$. At $k = 3$ ($h_5 \cong g_3$), \texttt{column5\_\allowbreak{}three\_\allowbreak{}leaf\_\allowbreak{}clifford} supplies $\chi(|\psi_{M_{5,b}}\rangle) \le 3$, proving $\chi(|\psi_{M_{5,b}}\rangle) = 3$ (also verified independently by an exhaustive search over all $2{,}423{,}520$ five-qubit stabilizer states, with stabilizer fidelity $9/16$). Finally, $h_6$ on $7$ qubits has $2^{M_2(h_6)} = 32{,}768/3{,}179 > 4$, and across all $254$ affine hyperplane restrictions $\{L = t\}$ ($127$ non-constant linear forms) its degree distribution is $15$ of degree~$4$, $111$ of degree~$5$, and $128$ of degree~$6$ (none of degree $\le 3$), giving $\chi(|\psi_{M_{6,b}}\rangle) \ge 3$.
+\end{proof}
+
+\begin{remark}[Regimes of $(2^m x + 1)(2^m y + 1)$ modulo quadratic phases]\label{rem:threshold}
+In the general congruence-restricted product $(2^m x + 1)(2^m y + 1) = 1 + 2^m(x + y + 2^m xy)$ ($m \ge 2$):
+\begin{itemize}[leftmargin=2em,itemsep=0.1em]
+  \item For $m \le k \le 2m$ (with $0 \le k < m$ constant of $M_2 = 0$), bit~$k$ equals $\mathrm{bit}_{k-m}(x+y)$ up to at most the quadratic term $x_0 y_0$ at $k = 2m$, so it is Clifford-equivalent to the addition carry $c_{k-m}$.
+  \item For $k = 2m + j$ with $1 \le j \le m$ (i.e., $2m + 1 \le k \le 3m$), identity~\eqref{eq:single_carry_boundary} removes the quadratic phase $x_j y_0 \oplus y_j x_0$ and reduces bit~$2m+j$ to Corollary~\ref{cor:single_carry} ($r_0 = j$, $w = (X, Y)$), so every fixed offset $j$ obeys a $5$-term single-carry closed form in $2^{-m}$ all the way down to $m = j$ ($j = 1$ is Theorem~\ref{thm:trans}, where at $m = 2$, $T_2^{\mathrm{red}} \oplus h_5 = u_0 v_1 \oplus u_1 v_0$ gives Clifford equivalence $T_2^{\mathrm{red}} \cong h_5 \cong g_3$; $j = 2$ is Proposition~\ref{prop:j2_exact}, whose $m = 2$ endpoint is $h_6$).
+  \item For $k = 2m + j$ with $j > m \ge 2$ (beginning at $k = 7$ for odd multiplication $m = 2$), the low-$j$-bit operand $a = x \bmod 2^j = u + 2^m(X \bmod 2^{j-m})$ in~\eqref{eq:single_carry_boundary} depends on the upper block $X$, and replacing $xy$ by $uv$ fails modulo quadratic phases: restricting $\mathrm{bit}_j(c_m(u,v) + X + Y + xy) \oplus \mathrm{bit}_j(c_m(u,v) + X + Y + uv)$ to $(u, v, X, Y) = (0,\, B,\, 2^{j-1-m}A,\, 2^{j-1}C)$ ($A, B, C \in \F_2$) gives $c_m = uv = 0$ and $xy \equiv 2^{j-1}AB \pmod{2^{j+1}}$, whose carry with $Y = 2^{j-1}C$ into bit~$j$ evaluates to the cubic monomial $ABC$ ($\deg = 3$). This proves sharpness for the direct substitution $xy \mapsto uv$ modulo quadratic phases (without excluding non-trivial Clifford changes of variables or higher-state transfer operators).
+\end{itemize}
+\end{remark}
+
+\section[The universal irreducible 2-adic lock from bit six]{The Universal Irreducible $2$-Adic Lock ($k \ge 6$)}\label{sec:lock}
+
+\subsection[Kernel-certified base case at bit six]{Pure-Kernel Certified $k = 6$ Base Case (\texttt{BaseCaseK6.lean})}
+
+The inductive proof of Theorem~\ref{thm:main} requires $k \ge 7$ because the inner quadrant size $Q_2 = 2^{k-4}$ must satisfy $Q_2 \ge 8$ for the bulk involution on $\{1, \dots, Q_2 - 2\}$. To close the gap at the exact separation threshold $k = 6$, we certify $\Pauli(7, h_6) = 3{,}179 \cdot 2^{20}$ directly inside Lean~4's trusted kernel with zero \texttt{native\_decide} and zero heartbeat overrides.
+
+Naively reducing $2^7$ shifts of $2^7$-point integer WHTs in Lean's call-by-name kernel is prohibitive due to duplicated sub-tree reductions and signed \texttt{Int.subNatNat} overhead. Instead, \texttt{BaseCaseK6.lean} introduces a balanced binary tree \texttt{NTree n} storing offset non-negative \texttt{Nat} values (shifted by $+2^j$ at butterfly depth $j$), a strict \texttt{forceNat} accumulator to prevent call-by-name duplication, and a single-pass butterfly \texttt{NTree.butterfly} whose equivalence to \texttt{wht} is proved for all $n$ (\texttt{NTree.shift\_\allowbreak{}pauli4\_\allowbreak{}eq}). Exploiting operand-swap symmetry $(u_{\mathrm{lo}}, v_{\mathrm{lo}}) \mapsto (v_{\mathrm{lo}}, u_{\mathrm{lo}})$ folds the $128$ shifts into two $36$-shift triangles ($72$ transforms total), reducing \texttt{symSliceGen shiftVal6 0 8 0 = 1786642432} and \texttt{symSliceGen shiftVal6 1 8 0 = 1546780672} by pure kernel \texttt{rfl} in $25$~seconds. Summing yields $\Pauli(7, h_6) = 3{,}333{,}423{,}104 = 3{,}179 \cdot 2^{20}$ and $\Nodd(7, h_6) = 29{,}589 \cdot 2^{12}$ (\texttt{h6\_pauli4\_exact}).
+
+\subsection[Proof architecture from bit seven]{Proof Architecture for All $k \ge 7$ (\texttt{Basic.lean}--\texttt{UniversalLaw.lean})}
+
+To establish the exact reduced numerator $2^{8k-33}$ (equivalently $v_2(\Nodd(h_k)) = 12$) across the multi-carry columns $k \ge 7$---a pure $2$-adic valuation law that neither requires nor yields an asymptotic $M_2$ growth rate---we work on $M_{k,k}$ ($2k-2$ qubits) and prove $v_2(\Pauli(2(k-1), M_{k,k})) = 2k + 23$ across $16$ Lean modules. Set $r := k - 2$, $R := 2^{k-2}$, $H := 2^{k-3}$, $Q_2 := 2^{k-4}$, $K := H^2 = 2^{2k-6}$, and $P_0 := 2^{16} K = 2^{2k+10}$.
+
+\begin{enumerate}[label=\textbf{Stage \arabic*.},leftmargin=4.8em,itemsep=0.25em]
+  \item \emph{Four 2D WHT modes and dihedral $D_4$ collapse (\texttt{Fourier2D.lean}):} For each shift $(a_p, a_q) \in [0, R)^2$ and indices $\sigma, t \in \{0, 1\}$, define the $\{0, \pm 1\}$-valued mode function on $[0, R)^2$:
+  \[
+\begin{aligned}    F_{\sigma, t}(u, v) &\;:=\; \mathbf{1}\bigl[M_{k-1}(u,v) \oplus M_{k-1}(u \oplus a_p, v \oplus a_q) = t\bigr]\,\\ &\quad{}\times
+    (-1)^{M_k(u,v) \oplus M_k(u \oplus a_p, v \oplus a_q) \oplus \sigma M_{k-1}(u \oplus a_p, v \oplus a_q)},\end{aligned}
+  \]
+  its Walsh transform $W_{\sigma, t}(b_u, b_v) := \sum_{u, v < R} F_{\sigma, t}(u, v)\,\chi_r(b_u, u)\,\chi_r(b_v, v)$ (\texttt{Fmode}, \texttt{Wmode}), and the single-shift fourth moment $T_{4,\mathrm{sub}}(k, a_p, a_q) := \sum_{\sigma, t \in \{0,1\}} \sum_{b_u, b_v < R} W_{\sigma, t}(b_u, b_v)^4$. Summing analytically over the top bits of $(u, v)$ and their shifts gives $\Pauli(2(k-1), M_{k,k}) = 512 \sum_{a_p, a_q < R} T_{4,\mathrm{sub}}(k, a_p, a_q)$ (\texttt{pauli4Sum\_\allowbreak{}eq\_\allowbreak{}512\_\allowbreak{}T4\_\allowbreak{}total}). Dihedral $D_4$ symmetry (operand swap and bitwise complementations $a_p \mapsto a_p \oplus (R - 1)$) folds $[0, R)^2$ onto the triangle $0 \le a_p \le a_q < H$ (\texttt{T4\_\allowbreak{}total\_\allowbreak{}D4\_\allowbreak{}collapse}):
+  \[
+    T_{4,\mathrm{total}}(k) \;=\; 4 \sum_{d=0}^{H-1} T_{4,\mathrm{sub}}(k, d, d) \;+\; 8 \sum_{0 \le a_p < a_q < H} T_{4,\mathrm{sub}}(k, a_p, a_q),
+  \]
+  reducing $v_2(\Pauli) = 2k + 23$ to $v_2(T_{4,\mathrm{total}}(k)) = 2k + 14$.
+
+  \item \emph{Strong induction $\mathrm{IndHyp}(k)$ and derivation of Split-Parseval (\texttt{LemmaStar.lean}--\texttt{MasterInduction.lean}):} Define the normalized integers $w_{\sigma, t}(b_u, b_v) := W_{\sigma, t}(b_u, b_v)/16$ and decompose $\sum w_{\sigma, t}^4$ by parity into
+  \[
+\begin{aligned}    \mathrm{odd\_sqdiff}(k, a_p, a_q) &\;:=\; \sum_{w_{\sigma, t}(b_u, b_v)\text{ odd}} \bigl(w_{\sigma, t}(b_u, b_v)^2 - 1\bigr)^2,
+\\
+    \mathrm{even\_w4}(k, a_p, a_q) &\;:=\; \sum_{w_{\sigma, t}(b_u, b_v)\text{ even}} w_{\sigma, t}(b_u, b_v)^4.\end{aligned}
+  \]
+  The strong-induction predicate $\mathrm{IndHyp}(k)$ (\texttt{GlobalInduction.lean}, proved for all $k \ge 6$ in \texttt{indHyp\_all}) asserts that: (i)~$16 \mid W_{\sigma, t}$ everywhere; (ii)~for every non-corner shift, three independent character constraints from an order-$8$ symmetry subgroup $G_8$ (\texttt{isSurvG8} in \texttt{InductiveCore.lean}) restrict each mode $(\sigma, t)$ to a survivor set $\mathcal{S}_{\sigma, t}$ of size $R^2/8 = K/2$ (\texttt{card\_\allowbreak{}isSurvG8\_\allowbreak{}noncorner}), and there is a unique parity $\mathrm{dom} \in \{0,1\}$ such that the two modes with $\sigma \oplus t = \mathrm{dom}$ have $w_{\sigma, t}$ odd on their respective sets $\mathcal{S}_{\sigma, t}$---yielding $2(R^2/8) = K$ odd entries altogether---while the two modes with $\sigma \oplus t \ne \mathrm{dom}$ satisfy $32 \mid W_{\sigma, t}$ ($w_{\sigma, t}$ even) on $\mathcal{S}_{\sigma, t}$, and $W_{\sigma, t} = 0$ outside $\mathcal{S}_{\sigma, t}$; and (iii)~$32 \mid W_{0, d \bmod 2}(0,0)$ for $1 \le d \le H-2$ while $w_{0,1}(0,0)$ is odd at $d = H-1$. (At the corner $(0,0)$, $w_{1,0}$ alone is odd on its $K$-element survivor set while the other three modes are multiples of~$32$, handled separately in \texttt{T4\_\allowbreak{}split\_\allowbreak{}parseval\_\allowbreak{}sub}.)
+
+  Using $w^4 = (w^2 - 1)^2 + 2w^2 - 1$ on odd entries gives $T_{4,\mathrm{sub}}/16^4 = \mathrm{odd\_sqdiff} + \mathrm{even\_w4} + 2\sum_{w\text{ odd}} w^2 - \#\{w\text{ odd}\}$. For every shift $(a_p, a_q)$ in the folded domain $a_p, a_q < H$, $\#\{w\text{ odd}\} = K$ and the odd entries account for \emph{all} nonzero spectrum of a complementary pair $(F_{\sigma_0, 0}, F_{\sigma_1, 1})$ whose supports partition $[0, R)^2$ ($|F_{\sigma_0, 0}|^2 + |F_{\sigma_1, 1}|^2 = 1$ everywhere, \texttt{Fmode\_\allowbreak{}supp\_\allowbreak{}add\_\allowbreak{}complement}; at $(0,0)$, $|F_{1,0}| = 1$ everywhere directly). Hence 2D Parseval yields $\sum_{w\text{ odd}} (16w)^2 = R^2 \cdot R^2 = 16 K^2$, so $2\sum_{w\text{ odd}} w^2 = K^2/8 = 2^{4k-15}$ (\texttt{T4\_\allowbreak{}split\_\allowbreak{}parseval\_\allowbreak{}sub} for $a_p, a_q < H$). Dividing by $K = 2^{2k-6}$ sets $q(a_p, a_q) := T_{4,\mathrm{sub}}/P_0 = 2^{2k-9} - 1 + \mathrm{even\_w4}/K + \mathrm{odd\_sqdiff}/K$. Applying Generalized Lemma~$\star$ (for $g : \F_2^r \to 2\Z+1$, $r \ge 4$, $8\cdot 2^r$ divides $\sum (\WHT_r(g)/2)^4$ when $\sum(1-g)/2$ is even and divides $\sum ((\WHT_r(g)/2)^2 - 1)^2$ when $\sum(1-g)/2$ is odd) across four shift families proves $4K \mid \mathrm{odd\_sqdiff}(k, a_p, a_q)$ and $4K \mid \mathrm{even\_w4}(k, a_p, a_q)$ on the folded domain $a_p, a_q < H$ for all $k \ge 7$ (\texttt{all\_\allowbreak{}moments\_\allowbreak{}div\_\allowbreak{}4K}), whence $2^{2k-9} \equiv 0 \pmod 8$ gives $q(a_p, a_q) \equiv 3 \pmod 4$ and (\texttt{sub\_\allowbreak{}q\_\allowbreak{}split\_\allowbreak{}parseval}):
+  \[
+    q(a_p, a_q) \;\equiv\; 7 + \frac{\mathrm{even\_w4}(k, a_p, a_q)}{K} + 4\,\frac{\mathrm{odd\_sqdiff}(k, a_p, a_q)}{4K} \pmod{8}.
+  \]
+  Because $4 \mid \binom{H}{2}$ for $k \ge 7$, the off-diagonal contribution $8 \sum_{0 \le a_p < a_q < H} T_{4,\mathrm{sub}}$ is divisible by $32 P_0 = 2^{2k+15}$ and drops out of the valuation.
+
+  \item \emph{Diagonal even-moment step function mod $8$ (\texttt{DiagEvenLocal.lean}, \texttt{DiagonalEven.lean}):} Four-term Poisson summation along the level-$(k-1)$ carry difference links $\mathrm{even\_w4}(k, d, d)/K \pmod 8$ for $1 \le d \le H-2$ to Column~$(k-1)$'s zeroth Walsh coefficient, evaluating to $4 \pmod 8$ on $Q_2 - 1$ (an odd number) of diagonal shifts and $0 \pmod 8$ elsewhere, so $\sum_{d<H} (\mathrm{even\_w4}(k,d,d)/K) \equiv 4 \pmod 8$ (\texttt{sum\_\allowbreak{}diag\_\allowbreak{}even\_\allowbreak{}mod8}).
+
+  \item \emph{Diagonal cancellation for $k\ge7$.} The proof uses the folding argument in \texttt{SelfSimilarFolding.lean} and the diagonal sums in \texttt{DiagSqDiff00.lean} and \texttt{DiagonalSqDiffBulk.lean}. To show $\sum_{d<H} (\mathrm{odd\_sqdiff}(k,d,d)/4K) \equiv 0 \pmod 2$, pair $d$ with $d' := d \oplus (H - 1)$:
+  \begin{itemize}[leftmargin=1.6em,itemsep=0.1em]
+    \item \emph{Worked example---middle pair $\{Q_2 - 1, Q_2\}$ (\texttt{uns2\_mid\_zero}):} Quotienting by $G_8$ reduces the two odd modes of $(d, d)$ and $(d', d')$ to two $\pm 1$-valued functions $g_{00}, g_{01}$ on $[0, H)^2$ (\texttt{DiagonalSqDiff.lean}) with normalized fourth moments $u_i(d) := 2^{-(2k-9)} \sum_{b_u, b_v < H} (\WHT_{k-3}(g_i)[b_u, b_v]/16)^4$ ($i \in \{00, 01\}$), reducing the pair's parity contribution to $((u_{00}(d) + u_{01}(d) + 2)/8) \bmod 2$. At the middle shift $d = Q_2 = 2^{k-4}$ ($k \ge 7$, so $Q_2 \ge 8$ separates bit $k - 4 \ge 3$ from bits $0, 1$), Lemma \texttt{u00\_mid\_mod8} proves $u_{00}(Q_2) \equiv 7 \pmod 8$ (concretely $u_{00}(Q_2) = 503, 18{,}095, 1{,}184{,}255$ at $k = 7, 8, 9$), while shifting by $Q_2$ flips the level-$(k-2)$ carry by the affine parity $M_{k-2}(u,v) \oplus M_{k-2}(u \oplus Q_2, v \oplus Q_2) = 1 \oplus u_0 \oplus v_0 \oplus \mathrm{bit}_{k-4}(u) \oplus \mathrm{bit}_{k-4}(v)$ (\texttt{multBit\_\allowbreak{}xor\_\allowbreak{}Q2\_\allowbreak{}Q2}). Substituting this into the mode phases yields the exact character-twist identity
+    \[
+      g_{01}(u, v) \;=\; -\chi_{k-3}(1 + Q_2, u)\,\chi_{k-3}(1 + Q_2, v)\,g_{00}(u, v),
+    \]
+    which translates the 2D Walsh coefficients of $g_{00}$ by $(1 + Q_2, 1 + Q_2)$ and negates their signs. Hence $u_{01}(Q_2) = u_{00}(Q_2)$, and $(u_{00}(Q_2) + u_{01}(Q_2) + 2)/8 = (u_{00}(Q_2) + 1)/4 \equiv 0 \pmod 2$.
+    \item \emph{Boundary $\{0, H-1\}$ and bulk $1 \le d \le Q_2 - 2$:} At $\{0, H-1\}$, Wiener--Khinchin reduces $8K \mid \mathrm{odd\_sqdiff}(k,0,0)$ to a self-similar binary folding invariant $\Phi(k) \equiv \Phi(7) \equiv 1 \pmod 4$ (\texttt{Phi\_mod4\_eq\_one}); on the bulk $1 \le d \le Q_2 - 2$ (nonempty for $Q_2 \ge 4$, and closed under an order-$16$ quotient $G_{16}$ for $Q_2 \ge 8$), the fixed-point-free inner involution $d \leftrightarrow d \oplus (Q_2 - 1)$ cancels all remaining pairs modulo~$2$ (\texttt{uns2\_bulk\_symm}, \texttt{sum\_\allowbreak{}diag\_\allowbreak{}sq4\_\allowbreak{}mod2}).
+  \end{itemize}
+\end{enumerate}
+
+Combining Stages~1--4 gives $\sum_{d<H} q(d, d) \equiv 4 \pmod 8$, so $T_{4,\mathrm{total}}(k) = 4 P_0 \sum q(d,d) + 8 P_0 \sum q(a_p,a_q) = 2^{2k+14} D_k$ with $D_k$ odd independent of $b$. Translating to $h_k$ via Theorem~\ref{thm:bridge}(a) and uniting with the kernel-certified $k = 6$ base case yields \texttt{universal\_\allowbreak{}irreducible\_\allowbreak{}hFn\_\allowbreak{}law\_\allowbreak{}all\_\allowbreak{}k6} and \texttt{universal\_\allowbreak{}multiplication\_\allowbreak{}magic\_\allowbreak{}law\_\allowbreak{}all\_\allowbreak{}k6} (Theorem~\ref{thm:main}). Table~\ref{tab:hk} lists the exact irreducible $h_k$ sequence through $k = 11$.
+
+\begin{table}[!htbp]
+\centering
+\caption{Exact irreducible odd-multiplication sequence $h_k$ on $n_h = 2k - 5$ qubits ($k = 4, \dots, 11$), showing $2^{M_2(h_k)} = 2^{e_k}/D_k$ ($D_k$ odd), $v_2(\Nodd(h_k))$, and column-to-column increments $\Delta M_2$. Columns $k \le 6$ and $e_k = 8k-33$, $v_2(\Nodd(h_k)) = 12$ for all $k \ge 6$ are proved in Lean~4; exact denominators $D_7, \dots, D_{11}$ ($n_h \le 17$) are CPU=GPU verified (see \texttt{scripts/\allowbreak{}VERIFICATION\_\allowbreak{}MANIFEST.md}).}
+\label{tab:hk}
+\smallskip
+\small
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}rrrcrrrl@{}}
+\toprule
+$k$ & $n_h$ & $e_k$ & Exact Odd Denominator $D_k$ & $v_2(\Nodd(h_k))$ & $M_2(h_k)$ & $\Delta M_2$ & Verification \\
+\midrule
+ 4 &  3 &  $5$ & $11$ & $6$ & $1.540568$ & --- & Lean~4 ($h_4 \cong g_2 = \mathrm{CCZ}$) \\
+ 5 &  5 &  $9$ & $113$ & $10$ & $2.179821$ & $+0.63925$ & Lean~4 ($h_5 \cong g_3$) \\
+ 6 &  7 & $15$ & $3{,}179$ & $12$ & $3.365643$ & $+1.18582$ & Lean~4 kernel + CPU=GPU \\
+ 7 &  9 & $23$ & $488{,}429$ & $12$ & $4.102211$ & $+0.73657$ & Lean~4 ($e_k, v_2$) + CPU=GPU \\
+ 8 & 11 & $31$ & $73{,}566{,}509$ & $12$ & $4.867454$ & $+0.76524$ & Lean~4 ($e_k, v_2$) + CPU=GPU \\
+ 9 & 13 & $39$ & $11{,}770{,}911{,}923$ & $12$ & $5.545493$ & $+0.67804$ & Lean~4 ($e_k, v_2$) + CPU=GPU \\
+10 & 15 & $47$ & $1{,}842{,}383{,}707{,}511$ & $12$ & $6.255289$ & $+0.70980$ & Lean~4 ($e_k, v_2$) + CPU=GPU \\
+11 & 17 & $55$ & $296{,}141{,}081{,}340{,}071$ & $12$ & $6.926722$ & $+0.67143$ & Lean~4 ($e_k, v_2$) + CPU=GPU \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Pauli denominators and exact preparation cost}\label{sec:cost}
+
+The fourth moment combines contributions from many Pauli labels. To separate the denominators of the individual terms from the divisibility of their sum, write $r_P=\langle\psi|P|\psi\rangle$ and, for dyadic expectations, set
+\[
+ d=\max_{P:r_P\ne0} -v_2(r_P),\qquad
+ L_d=\#\{P:2^d r_P\text{ is odd}\}.
+\]
+Here $v_2(a/2^j)=v_2(a)-j$ for nonzero integers $a$. The exponent $d$ is the dyadic monotone of Beverland et al.~\cite{Beverland2020} in this setting. We count each unsigned Hermitian Pauli once. The results below are paper proofs. The Lean development supplies the mode identities used in the first proof.
+
+\begin{proposition}[Largest Pauli denominator and its multiplicity]\label{prop:denom}
+For the state of $h_k$ with $k\ge6$ and $n=2k-5$,
+\[
+ d=2k-8,\qquad L_d=4^n/4,\qquad
+ v_2\!\left(\sum_{P\in\mathcal P_n}(2^d r_P)^4\right)=n+1.
+\]
+\end{proposition}
+\begin{proof}
+Use the notation of Stages~1 and~2 above, with $N=2(k-1)$ raw qubits. Write $A=M_k(u,v)$ and $C=M_{k-1}(u,v)$ for $u,v<R$. Expanding the product modulo $2^{k+1}$ gives, for high bits $U,V$,
+\[
+ M_k(u+RU,v+RV)=A\oplus (U\oplus V)C\oplus Uv_0\oplus Vu_0\oplus UV.
+\]
+Here $u_0,v_0$ are the least significant bits. Fix a low shift $(a_p,a_q)$, a high shift $(\alpha,\beta)$, a low frequency $(b_u,b_v)$ and a high frequency $(\xi,\eta)$. In the derivative Walsh sum, the coefficient of $U$ in the exponent is
+$C\oplus C'\oplus\beta\oplus(a_q\bmod2)\oplus\xi$, where the prime denotes the low shift. The coefficient of $V$ follows by interchanging operands. Summing over $U,V$ therefore gives zero unless
+\[
+ t=\xi\oplus\beta\oplus(a_q\bmod2)=\eta\oplus\alpha\oplus(a_p\bmod2).
+\]
+When compatible, the sum is, up to sign,
+$4W_{\alpha\oplus\beta,t}(b_u\oplus\beta,b_v\oplus\alpha)$.
+Each mode entry occurs twice. Indeed, fixing $\sigma$ leaves two choices of $(\alpha,\beta)$ with $\alpha\oplus\beta=\sigma$, after which $t$ fixes both high frequencies and the low frequency translation is bijective.
+
+By Stage~2, for each low shift in $[0,H)^2$, all mode entries are divisible by~$16$ and exactly $K=R^2/4$ are odd after division by~$16$. This includes the origin by the corner calculation in \texttt{T4\_\allowbreak{}split\_\allowbreak{}parseval\_\allowbreak{}sub}. To extend the raw count to all low shifts, complement either full operand shift. Complementing a $(k-1)$-bit input replaces the odd operand $x$ by $2^k-x$. If $xy=2^k q+s$, then $0<s<2^k$, so the new quotient is $y-q-1$, of the same parity as $q$. Thus the raw derivative is unchanged. This operation complements the low shift and permutes the high shifts.
+
+Consequently the least valuation among nonzero raw Walsh entries is $6$, attained $2R^2K=2^{4k-9}$ times. Normalization gives $d=N-6$. Clifford transformations permute Pauli labels up to signs, and a tensor factor $|+\rangle$ doubles the multiplicity at fixed $d$. Removing the three factors of Theorem~\ref{thm:bridge} divides the count by eight, giving $L_d=2^{4k-12}$. Finally, by~\eqref{eq:m2_def} and Theorem~\ref{thm:main}, the valuation of the scaled sum is $n+4d-(8k-33)=n+1$.
+\end{proof}
+
+\begin{lemma}[A test for equality in the denominator bound]\label{lem:tcost}
+Suppose a unitary Clifford+$T$ circuit prepares a $q$-qubit state with dyadic Pauli expectations from a pure stabilizer state using $s$ gates $T$ or $T^\dagger$. Then $s\ge2d$, and equality requires $L_d=2^q$.
+\end{lemma}
+\begin{proof}
+We use the Pauli representation of Clifford+$T$ circuits~\cite{Gosset2014}. After $j$ counted gates the vector of expectations scaled by $(\sqrt2)^j$ has entries in $\Z[\sqrt2]$. A Clifford acts by a signed permutation. A counted gate leaves commuting expectations fixed and mixes anticommuting pairs by sums and differences divided by $\sqrt2$. Thus the assertion follows by induction. For an odd integer $a$, $(\sqrt2)^s a/2^d$ belongs to $\Z[\sqrt2]$ only if $s\ge2d$.
+
+Reduce the scaled vector at each step modulo the ideal $(\sqrt2)$, with residue field $\F_2$. Its support is empty or a translate of a Lagrangian subspace of the binary Pauli space $\F_2^{2q}$ with commutation pairing $[\cdot,\cdot]$. Here a Lagrangian $L$ is a $q$-dimensional subspace satisfying $L=L^\perp$. The initial stabilizer support has this form, and Cliffords act symplectically.
+
+For a counted gate with axis $p$, the new scaling kills the commuting residues. Each anticommuting pair $v,v+p$ takes the sum of its two old residues in $\F_2$. Empty support stays empty. Given old support $a+L$, if $p\in L$ each pair has equal residues and cancels. Otherwise $[\,\cdot\,,p]$ is nonconstant on $a+L$ since $L=L^\perp$. Its level-one slice $B$ has dimension $q-1$. The new support is $B\cup(B+p)$, an affine space with Lagrangian direction $(L\cap p^\perp)\oplus\langle p\rangle$. This proves the induction. At $s=2d$ the residues are precisely the parities of $2^d r_P$. At least one is odd by definition of $d$, so the support has size $2^q$.
+\end{proof}
+
+\begin{corollary}[Exact unitary preparation]\label{cor:tcost}
+For $k\ge6$ and $b\ge k$, preparing either the $h_k$ or the $M_{k,b}$ phase state from a pure stabilizer state by a unitary Clifford+$T$ circuit requires at least $4k-15$ gates $T$ or $T^\dagger$. Clean ancillas returned as a separate pure stabilizer state are allowed.
+\end{corollary}
+\begin{proof}
+Proposition~\ref{prop:denom} gives $L_d=4^n/4>2^n$ on the core. Each additional stabilizer qubit doubles both sides of this comparison, up to a Clifford change of basis. Theorem~\ref{thm:bridge} and Lemma~\ref{lem:tcost} therefore give $s\ge2d+1=4k-15$.
+\end{proof}
+
+The bound also applies to the corresponding phase oracle on uniform input and to a clean XOR oracle for that bit with target $|-\rangle$ by phase kickback. The argument assumes exact unitary computation and leaves measurement-assisted or approximate preparation open. For comparison, the aggregate moment alone gives $8k-33\le n+4d$ by integrality of the scaled sum, hence $s\ge3k-14$. The stronger bound uses the individual mode counts.
+
+For the comparator, Proposition~\ref{prop:irred_all} gives stabilizer nullity $2k-1$ for $k\ge2$. A counted gate preserves at least the subgroup of stabilizers commuting with its axis, of index at most two. Thus nullity increases by at most one per counted gate~\cite{Beverland2020}, giving $s\ge2k-1$ despite the finite entropy limit $\log_2 5$.
+
+The independent script \texttt{scripts/\allowbreak{}pauli\_\allowbreak{}denominators.py} checks $d$, $L_d$ and the scaled fourth-moment valuation directly for $k=6,7,8,9$.
+
+
+\section{Numerical Families, Breaking Plateaus, and Conjectures}\label{sec:numerical}
+
+To place Theorem~\ref{thm:main} in context, we computed exact Pauli-$4$ sums using our standalone script \texttt{scripts/\allowbreak{}gpu\_\allowbreak{}exact\_\allowbreak{}pauli4.py}, with instructions for reproducing the table entries in \texttt{scripts/\allowbreak{}VERIFICATION\_\allowbreak{}MANIFEST.md}. In its default fast pass (\texttt{--max-cpu-qubits 13}), the script runs pure-CPU FWHT through $n \le 13$ (plus $g_8$ at $n = 15$ and the $j = 2$ family through $m = 6, n_{\mathrm{red}} = 15$) alongside an overflow-free $128$-bit CUDA 2D FWHT kernel up to $n_{\mathrm{red}} = 19$ (archived in \texttt{scripts/\allowbreak{}exact\_\allowbreak{}gpu\_\allowbreak{}table.txt}); passing \texttt{--max-cpu-qubits 17} activates a $3 \times 16$-bit split-limb \texttt{uint64} accumulator (certified overflow-free through $n = 24$) that reproduces all $n \le 17$ entries on pure CPU. In addition, a $6$-probe autocorrelation certificate in Section~7 of \texttt{scripts/\allowbreak{}gpu\_\allowbreak{}exact\_\allowbreak{}pauli4.py} (cutoff $\tau = 3/25$, leaving $188$ nonzero shifts) certifies on CPU that the exact global nonzero-shift maximum on $h_{11}$ ($n_h = 17$) is $\max_{a \ne 0} \sum_b (W_a(b)/2)^4 = 5{,}848{,}515{,}595{,}875{,}647{,}488 > \tfrac{196}{625}\cdot 2^{64}$ (and $< 2^{63}$), confirming that an unsplit signed-\texttt{int64} CPU run wraps solely on the $a = 0$ shift ($16 \cdot 2^{64} = 2^{68}$) and agrees bit-for-bit with $D_{11} = 296{,}141{,}081{,}340{,}071$.
+
+\subsection[All-operand multiplication]{All-Operand Multiplication $\mathrm{bit}_k(xy)$}
+
+By Proposition~\ref{prop:irred_all}(c), removing the odd-operand restriction eliminates all linear structures for every $k \ge 2$ ($\dim K(\mathrm{bit}_k(xy)) = 0$; Table~\ref{tab:dimK}). Table~\ref{tab:all_op} shows that $v_2(\Nodd)$ equals $16$ across four consecutive columns $k = 6, 7, 8, 9$, while $M_2$ grows at $\approx 0.60$ bits per column.
+
+\begin{conjecture}[All-Operand $2$-Adic Lock]\label{conj:all}
+For every $k \ge 6$, the all-operand multiplication bit $\mathrm{bit}_k(xy)$ on $2k$ qubits satisfies $v_2(\Nodd) = 16$, equivalently $2^{M_2(\mathrm{bit}_k(xy))} = 2^{8k-17}/D_k^{\mathrm{all}}$ with $D_k^{\mathrm{all}}$ odd.
+\end{conjecture}
+
+\begin{table}[!htbp]
+\centering
+\caption{Exact all-operand multiplication $\mathrm{bit}_k(xy)$ on $n = 2k$ qubits ($k = 2, \dots, 9$). Entries $k \le 8$ ($n \le 16$) are bit-exactly CPU=GPU verified; $k = 9$ ($n = 18$) is GPU-only.}
+\label{tab:all_op}
+\smallskip
+\small
+\begin{tabular}{@{}rrrcrrrl@{}}
+\toprule
+$k$ & $n$ & $e_k$ & Exact Odd Denominator $D_k^{\mathrm{all}}$ & $v_2(\Nodd)$ & $M_2$ & $\Delta M_2$ & Backend \\
+\midrule
+2 &  4 &  $9$ & $197$ & $6$ & $1.377948$ & --- & CPU=GPU \\
+3 &  6 & $13$ & $989$ & $10$ & $3.050173$ & $+1.67223$ & CPU=GPU \\
+4 &  8 & $19$ & $21{,}107$ & $12$ & $4.634566$ & $+1.58439$ & CPU=GPU \\
+5 & 10 & $25$ & $624{,}521$ & $14$ & $5.747609$ & $+1.11304$ & CPU=GPU \\
+6 & 12 & $31$ & $23{,}362{,}439$ & $16$ & $6.522312$ & $+0.77470$ & CPU=GPU \\
+7 & 14 & $39$ & $3{,}927{,}960{,}065$ & $16$ & $7.128867$ & $+0.60655$ & CPU=GPU \\
+8 & 16 & $47$ & $665{,}707{,}007{,}417$ & $16$ & $7.723904$ & $+0.59504$ & CPU=GPU \\
+9 & 18 & $55$ & $111{,}799{,}652{,}099{,}459$ & $16$ & $8.332091$ & $+0.60819$ & GPU-only \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection[Congruence-restricted cores]{The $(m, j)$ Plane for Congruence-Restricted Cores ($m \ge 3$ vs.\ $m = 2$)}
+
+Analyzing $\mathrm{bit}_k((2^m x + 1)(2^m y + 1))$ in offset coordinates $k = 2m + j$ ($j \ge 1$; Table~\ref{tab:plateaus}) clarifies both how single-carry columns scale with $m$ and why finite plateaus along fixed-$m$ rows require proof rather than extrapolation:
+\begin{enumerate}[label=(\arabic*),leftmargin=2.2em,itemsep=0.15em]
+  \item \emph{Fixed offset $j$, varying $m$ (single-carry columns, $m \ge j$):} By~\eqref{eq:single_carry_boundary} and Corollary~\ref{cor:single_carry}, for each fixed $j \ge 1$ and all $m \ge j$, $2^{-M_2} = P_j(2^{-m}) = \sum_{i=0}^4 a_{j,i}\,2^{-im}$. Whenever $P_j$ is non-constant of degree $d_j = \max\{i : a_{j,i} \ne 0\} \in \{1, 2, 3, 4\}$, the highest-degree term has strictly minimal $2$-adic valuation $v_2(a_{j,d_j}) - d_j m$ for all sufficiently large $m$, giving the exact asymptotic linear law (on $n_{\mathrm{red}} = 2(m+j)-1$ qubits)
+  \[
+    v_2\bigl(\Nodd^{\mathrm{red}}(m, j)\bigr) \;=\; (8 - d_j)m + 8j - 5 + v_2(a_{j, d_j}).
+  \]
+  In particular, slope $+4$ ($4m + \tilde{c}_j$) holds if and only if $a_{j,4} \ne 0$ ($d_j = 4$). Theorem~\ref{thm:trans} proves $a_{1,4} = 7/5 \ne 0$ and $\tilde{c}_1 = 3$ for all $m \ge 4$ (with an isolated $+4$ boundary parity anomaly at $m = 3$, giving $19$ where $4m + 3 = 15$ would predict), and Proposition~\ref{prop:j2_exact} proves $a_{2,4} = 419/2{,}560 \ne 0$ and $\tilde{c}_2 = 2$ for all $m \ge 3$ (with an isolated $+2$ endpoint cancellation at $m = 2$, giving $v_2(\Nodd(h_6)) = 12$ where $4m + 2 = 10$ would predict). Table~\ref{tab:plateaus} similarly observes $4m + 2$ at $j = 3$ ($14, 18, 22$ for $m = 3, 4, 5$) and at $j = 4$ ($18$ at $m = 4$, a $+2$ boundary cancellation to $24$ at $m = 5$, and $26 = 4m + 2$ restored at $m = 6, k = 16$).
+  \item \emph{Fixed $m$, varying $j$ (multi-carry columns $j \ge m + 1$):} Along both higher families tested past $j = 4$---namely $m = 3$ ($1 \bmod 8$) and $m = 4$ ($1 \bmod 16$)---$v_2(\Nodd^{\mathrm{red}})$ holds at $4m + 2$ across three consecutive columns $j = 2, 3, 4$ ($14, 14, 14$ for $m = 3$; $18, 18, 18$ for $m = 4$) and then drops by $-1$ at $j = 5$ ($k = 2m + 5$: $13, 13$ at $k = 11, 12$ for $m = 3$; $17$ at $k = 13$ for $m = 4$). The $m = 5$ and $m = 6$ rows in Table~\ref{tab:plateaus} reach $j = 4$ ($n = 18$ and $n_{\mathrm{red}} = 19$) and do not yet test $j = 5$.
+  \item \emph{Contrast with $m = 2$:} Whereas $m = 3$ and $m = 4$ break their three-column plateaus at $j = 5$, Theorem~\ref{thm:main} proves unconditionally that $m = 2$ ($h_k$) remains locked at $v_2(\Nodd(h_k)) = 12$ for \emph{every} $k \ge 6$ ($j \ge 2$). This underscores both why Conjecture~\ref{conj:all} (four columns $k = 6, \dots, 9$) requires caution and why persistence along $m = 2$ could not be deduced from finite tables or single-carry transfer operators alone.
+\end{enumerate}
+
+\begin{table}[!htbp]
+\centering
+\caption{Congruence-restricted cores $\mathrm{bit}_k((2^m x+1)(2^m y+1))$ ($m = 3, 4, 5$, plus $m = 6, j = 2, 4$) at offset $j = k - 2m$, listing both raw $v_2(\Nodd^{\mathrm{core}})$ on $n = 2(k-m)$ qubits and reduced $v_2(\Nodd^{\mathrm{red}}) = v_2(\Nodd^{\mathrm{core}}) - 4$. Every entry except $m = 6, k = 16$ ($n_{\mathrm{red}} = 19$) is bit-exactly CPU=GPU verified ($n \le 16$ directly and $n = 18$ on reduced $n_{\mathrm{red}} = 17$ cores with $\Pauli(18) = 32\,\Pauli(17)$; see \texttt{scripts/\allowbreak{}VERIFICATION\_\allowbreak{}MANIFEST.md}).}
+\label{tab:plateaus}
+\smallskip
+\footnotesize
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}rrrrrrrrll@{}}
+\toprule
+$m$ & $k$ & $j$ & $n$ & $2^{M_2} = 2^e / D$ & $v_2(\Nodd^{\mathrm{core}})$ & $v_2(\Nodd^{\mathrm{red}})$ & $M_2$ & Regime & Backend \\
+\midrule
+3 &  5 & $-1$ &  4 & $2^5 / 11$ & $10$ & $6$ & $1.540568$ & Adder $c_2$ & CPU=GPU \\
+3 &  6 & $0$ &  6 & $2^9 / 113$ & $14$ & $10$ & $2.179821$ & Adder $c_3$ & CPU=GPU \\
+3 &  7 & $1$ &  8 & $2^8 / 25$ & $23$ & $19$ & $3.356144$ & Trans.\ $T_3$ ($+4$ jump) & CPU=GPU \\
+3 &  8 & $2$ & 10 & $2^{21} / 105{,}869$ & $18$ & $14$ & $4.308079$ & Single-carry ($F_3$, $4m+2$) & CPU=GPU \\
+3 &  9 & $3$ & 12 & $2^{29} / 16{,}807{,}739$ & $18$ & $14$ & $4.997378$ & Single-carry end ($k=3m$) & CPU=GPU \\
+3 & 10 & $4$ & 14 & $2^{37} / 2{,}609{,}268{,}881$ & $18$ & $14$ & $5.719002$ & Multi-carry ($k=3m+1$) & CPU=GPU \\
+3 & 11 & $5$ & 16 & $2^{46} / 833{,}809{,}153{,}585$ & $17$ & \textbf{13} & $6.399074$ & \textbf{$j=5$ drop ($-1$)} & CPU=GPU \\
+3 & 12 & $6$ & 18 & $2^{54} / 132{,}508{,}702{,}555{,}531$ & $17$ & \textbf{13} & $7.086920$ & \textbf{Remains $13$} & CPU=GPU(red 17) \\
+\midrule
+4 &  8 & $0$ &  8 & $2^{13} / 1{,}661$ & $18$ & $14$ & $2.302164$ & Adder $c_4$ & CPU=GPU \\
+4 &  9 & $1$ & 10 & $2^{16} / 4{,}909$ & $23$ & $19$ & $3.738787$ & Trans.\ $T_4$ ($4m+3$) & CPU=GPU \\
+4 & 10 & $2$ & 12 & $2^{25} / 1{,}348{,}643$ & $22$ & $18$ & $4.636923$ & Single-carry ($F_4$, $4m+2$) & CPU=GPU \\
+4 & 11 & $3$ & 14 & $2^{33} / 214{,}255{,}931$ & $22$ & $18$ & $5.325240$ & Single-carry ($4m+2$) & CPU=GPU \\
+4 & 12 & $4$ & 16 & $2^{41} / 33{,}832{,}713{,}401$ & $22$ & $18$ & $6.022300$ & Single-carry end ($k=3m$) & CPU=GPU \\
+4 & 13 & $5$ & 18 & $2^{50} / 10{,}825{,}744{,}818{,}991$ & $21$ & \textbf{17} & $6.700468$ & \textbf{$j=5$ drop ($-1$)} & CPU=GPU(red 17) \\
+\midrule
+5 & 10 & $0$ & 10 & $2^{17} / 26{,}261$ & $22$ & $18$ & $2.319366$ & Adder $c_5$ & CPU=GPU \\
+5 & 11 & $1$ & 12 & $2^{20} / 73{,}567$ & $27$ & $23$ & $3.833229$ & Trans.\ $T_5$ ($4m+3$) & CPU=GPU \\
+5 & 12 & $2$ & 14 & $2^{29} / 20{,}150{,}015$ & $26$ & $22$ & $4.735722$ & Single-carry ($F_5$, $4m+2$) & CPU=GPU \\
+5 & 13 & $3$ & 16 & $2^{37} / 3{,}179{,}663{,}447$ & $26$ & $22$ & $5.433773$ & Single-carry ($4m+2$) & CPU=GPU \\
+5 & 14 & $4$ & 18 & $2^{43} / 126{,}089{,}826{,}263$ & $28$ & \textbf{24} & $6.124339$ & Single-carry ($+2$ jump) & CPU=GPU(red 17) \\
+\midrule
+6 & 14 & $2$ & 16 & $2^{33} / 315{,}519{,}863$ & $30$ & $26$ & $4.766844$ & Single-carry ($F_6$, $4m+2$) & CPU=GPU(red 15) \\
+6 & 16 & $4$ & 20 & $2^{49} / 7{,}864{,}991{,}670{,}503$ & $30$ & \textbf{26} & $6.161418$ & Single-carry ($4m+2$ restored) & GPU($n_{\mathrm{red}}=19$) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{remark}[Baseline comparison against generic Boolean functions]\label{rem:baseline}
+Low-degree polynomials trivially have large $v_2(\Nodd)$: for any cubic $f$, $D_{h_1}D_{h_2}D_{h_3}f(x)$ is independent of $x$, forcing $v_2(\Nodd) \ge n$; for a quartic, $D^3 f$ is affine in $x$, forcing $v_2(\Nodd) \ge n - 1$. To compare high-degree arithmetic functions fairly against generic Boolean functions, one must first strip all Clifford-removable dummy qubits: although raw $M_{6,6}$ and $M_{7,7}$ have $v_2(\Pauli) - n = 25$, $3 \times 4 = 12$ of that excess comes from their three dummy qubits, leaving $v_2(\Pauli(n_h, h_k)) - n_h = 1 + v_2(\Nodd(h_k)) = 13$ on the irreducible core $h_k$ ($n_h = 2k - 5$, $\dim K(h_k) = 0$) for every $k \ge 6$ (and $17$ for all-operand $\mathrm{bit}_k(xy)$ at $k = 6, \dots, 9$). For a comparison at matching register sizes, we sampled $12$ uniform Boolean functions and $12$ polynomials at each of $n = 7, 9,$ and $11$ qubits (corresponding to $h_6, h_7, h_8$; seed $20261211$, archived in Section~8 of \texttt{scripts/\allowbreak{}gpu\_\allowbreak{}exact\_\allowbreak{}pauli4.py} and \texttt{scripts/\allowbreak{}VERIFICATION\_\allowbreak{}MANIFEST.md}), where each polynomial is the XOR of $60$ distinct squarefree monomials sampled uniformly without replacement from those of degrees~$2$ through~$6$. All $72$ random samples satisfied $\dim K = 0$. The observed sample ranges of $v_2(\Pauli) - n$ were $7\text{--}13$, $7\text{--}15$, and $7\text{--}14$ for uniform Boolean functions, and $11\text{--}14$, $12\text{--}19$ (median~$13$), and $14\text{--}16$ for the $60$-monomial polynomials. The value $13$ for $h_k$ lies inside the first two polynomial ranges and slightly below the third; Theorem~\ref{thm:main} establishes its exact constancy across all $k \ge 6$ (in contrast to both the $+4$-per-bit growth of $j = 1, 2$ single-carry families and the $j = 5$ drop observed at $m = 3, 4$).
+\end{remark}
+
+\section{Complete Machine-Checked Verification in Pure Lean~4}\label{sec:lean}
+
+Every exact integer Boolean fourth-moment ($\Pauli$, $\mathrm{G}_2$, $\mathrm{G}_3$), cube-count ($\Nodd$), and odd-denominator statement in Theorems~\ref{thm:add}--\ref{thm:main} (see Table~\ref{tab:ledger} for the division between formal Lean theorems and paper-level corollaries) is formally verified in pure core \textbf{Lean~4.36.0} (\texttt{leanprover/\allowbreak{}lean4:v4.36.0})~\cite{Lean4} with zero external dependencies (no Mathlib), zero \texttt{sorry}, zero \texttt{admit}, zero \texttt{native\_decide}, zero custom axioms, and zero \texttt{maxHeartbeats} overrides. The sharp headline theorem in \texttt{MultiplicationMagic/\allowbreak{}BaseCaseK6.lean} reads:
+\begin{verbatim}
+theorem universal_irreducible_hFn_law_all_k6 (k : Nat) (hk : k >= 6) :
+    exists D_k : Nat, D_k % 2 = 1 /\
+      pauli4Sum (2 * k - 5) (hFn k) = (D_k : Int) * (2 : Int) ^ (2 * k + 8) /\
+      (2 : Int) ^ (8 * k - 33) * pauli4Sum (2 * k - 5) (hFn k) =
+        (D_k : Int) * (2 : Int) ^ (10 * k - 25) /\
+      exists q_odd : Nat, q_odd % 2 = 1 /\
+        N_odd (2 * k - 5) (hFn k) = 2 ^ 12 * q_odd
+\end{verbatim}
+Running \texttt{lake build} from a clean cache compiles all $46$ build jobs with $0$ errors and $0$ warnings in approximately $5.6$~minutes ($335$~seconds) on a standard multi-core Windows workstation. Running \texttt{lake env lean MultiplicationMagic/\allowbreak{}AxiomAudit.lean} executes \texttt{\#print axioms} on $82$ headline theorems across all $21$ library modules and confirms that every declaration depends solely on a subset of Lean's three standard foundational axioms \texttt{[propext, Classical.choice, Quot.sound]} (with zero \texttt{sorryAx} and zero \texttt{Lean.ofReduceBool}).
+The accompanying archive contains the Lean~4 formalization in \texttt{lean/} and the verification scripts and numerical tables in \texttt{scripts/}. Table~\ref{tab:lean} summarizes the module inventory.
+
+\paragraph{The zero-Mathlib trade-off.}
+Avoiding Mathlib keeps the trusted computing base minimal, eliminates cross-version library breakage, and allows $100\%$ offline verification on a stock Lean~4.36.0 toolchain. The trade-off is verbosity and reduced interoperability: elementary finite sums, Walsh--Hadamard orthogonality, and bit-vector bijections are proved directly from Lean's core \texttt{Nat}/\texttt{Int} primitives rather than reusing Mathlib's algebraic hierarchy, contributing substantially to the $37{,}486$-line size (of which $16$ modules / $31{,}312$ lines prove the $k \ge 7$ odd-multiplication lock, $5$ new modules / $6{,}054$ lines prove Theorems~\ref{thm:add}--\ref{thm:bridge}, the $\RM(1,3)$ spectral theorem, and the certified $k = 6$ base case, and $120$ lines perform the automated axiom audit).
+
+\begin{table}[!htbp]
+\centering
+\caption{Complete module inventory of the pure Lean~4.36.0 formalization (\texttt{lean/\allowbreak{}MultiplicationMagic/\allowbreak{}}). Total: \textbf{37,486 lines}, \textbf{974 theorems}, $46/46$ Lake jobs clean, $82/82$ audited declarations using standard core axioms only.}
+\label{tab:lean}
+\smallskip
+\footnotesize
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+Module & Lines & Thms & Role in Formal Proof \\
+\midrule
+\texttt{Basic.lean} & 407 & 39 & \texttt{multBit}, \texttt{wht}, \texttt{pauli4Sum}, WHT orthogonality \\
+\texttt{LemmaStar.lean} & 924 & 18 & Generalized Lemma~$\star$ ($\forall r \ge 4$) \\
+\texttt{Column4Ignition.lean} & 1{,}618 & 58 & Scaling ($\forall b \ge k$), Cols 1--3 $= 0$, Col 4 $= 32/11$, Col 4/5 leaves \\
+\texttt{SelfSimilarFolding.lean} & 1{,}702 & 24 & Self-similar folding $\Phi(k) \equiv 1 \pmod 4$ ($\forall k \ge 7$) \\
+\texttt{LocalTheorems.lean} & 1{,}870 & 99 & All $13$ $k$-independent local theorems of Theorems E.1, F, G \\
+\texttt{Fourier2D.lean} & 2{,}033 & 63 & 2D WHT, Wiener--Khinchin, Theorems A \& C ($D_4$ collapse) \\
+\texttt{InductiveCore.lean} & 2{,}929 & 75 & $G_8$ transversal WHT, $J$-projections, Family 1 $(0,0)$ \\
+\texttt{InductiveStructure.lean} & 2{,}146 & 31 & \texttt{IndHyp}, boundary $(H-1,H-1)$ and Family 2 \\
+\texttt{GlobalInduction.lean} & 3{,}226 & 35 & Family 3 \& Family 4 inductive steps and $4K$ divisibilities \\
+\texttt{MasterInduction.lean} & 777 & 16 & Strong induction \texttt{indHyp\_all}, Split-Parseval \\
+\texttt{DiagEvenLocal.lean} & 2{,}191 & 65 & Secondary diagonal split, $E_3, E_4 \equiv 0 \pmod{8K}$ \\
+\texttt{DiagonalEven.lean} & 1{,}992 & 55 & Master Theorem F (\texttt{sum\_\allowbreak{}diag\_\allowbreak{}even\_\allowbreak{}mod8}, $\forall k \ge 7$) \\
+\texttt{DiagSqDiff00.lean} & 2{,}029 & 40 & Master Theorem G Part A (\texttt{odd\_\allowbreak{}sqdiff\_\allowbreak{}00\_\allowbreak{}div\_\allowbreak{}8K}, $\forall k \ge 7$) \\
+\texttt{DiagonalSqDiff.lean} & 4{,}154 & 97 & $A_4$ sign cancellation, $P$-ratios, \texttt{uns2\_mid\_zero} \\
+\texttt{DiagonalSqDiffBulk.lean} & 2{,}872 & 85 & $G_{16}$ quotient, bulk symmetry, Master Theorem G \\
+\texttt{UniversalLaw.lean} & 442 & 15 & \texttt{T4\_\allowbreak{}total\_\allowbreak{}exact\_\allowbreak{}2adic} \& $k \ge 7$ assembly \\
+\midrule
+\texttt{GowersU3.lean} & 384 & 7 & Exact $U^2$/$U^3$/$\Nodd$ bridge \& affine invariance \\
+\texttt{AdditionCarry.lean} & 1{,}755 & 34 & Theorem~\ref{thm:add}: closed-form $c_k$, $g_k$, $U^2$, $U^3$, $v_2(\Nodd)$ \\
+\texttt{IrreducibleReduction.lean} & 1{,}010 & 20 & Theorem~\ref{thm:bridge}: $3$-qubit $h_k$ reduction, $h_4 \cong g_2$, $\mathrm{core}_5 \cong c_3$ \\
+\texttt{TransitionColumn.lean} & 2{,}095 & 69 & Theorem~\ref{thm:trans}: $\RM(1,3)$ spectrum, exact $T_m$, $2^{M_2(T_3)} = 2^8/25$ \\
+\texttt{BaseCaseK6.lean} & 810 & 29 & Theorem~\ref{thm:main}: kernel-certified $2^{M_2(h_6)} = 2^{15}/3179$ \& sharp $k \ge 6$ \\
+\texttt{AxiomAudit.lean} & 120 & 0 & Automated \texttt{\#print axioms} check ($82$ declarations) \\
+\midrule
+\textbf{Total} & \textbf{37{,}486} & \textbf{974} & \textbf{46/46 Lake jobs clean; standard core axioms only} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\section{Open Problems}\label{sec:open}
+
+\begin{enumerate}[leftmargin=2em,itemsep=0.25em]
+  \item \emph{Asymptotic growth of $M_2(h_k)$ and $D_k$:} Corollary~\ref{cor:single_carry} proves that for single-carry families, $2^{-M_2}$ saturates exponentially to a rational limit because the $\RM(1,3)$ transfer operator has fixed dimension $256$. In multi-carry multiplication, Table~\ref{tab:hk} shows $M_2(h_k)$ growing by $0.67\text{--}0.77$ bits per column ($k = 7, \dots, 11$), and Table~\ref{tab:all_op} shows all-operand $M_2$ growing by $\approx 0.60$ bits per column ($k = 7, 8, 9$). Does $\alpha := \lim_{k \to \infty} M_2(h_k)/k$ exist, is it strictly positive, and what determines the growth rate of $D_k \approx 2^{(8-\alpha)k}$?
+  \item \emph{Exact preparation cost.} How close is the lower bound of Corollary~\ref{cor:tcost} to the minimum unitary $T$ count? Can the Pauli multiplicity constrain protocols with intermediate measurements?
+  \item \emph{Direct cube-counting proof on $h_k$:} Theorem~\ref{thm:main} reduces cleanly to $\Nodd(2k-5, h_k) \equiv 2^{12} \pmod{2^{13}}$ for all $k \ge 6$, yet our proof passes through $16$ modules of $2$-dimensional Walsh--Hadamard moments on the unreduced $(2k-2)$-qubit function $M_{k,k}$. Is there a shorter, direct combinatorial proof of $v_2(\Nodd(h_k)) = 12$ working directly with $3$-cubes on $h_k$?
+  \item \emph{All-operand and higher-congruence valuations:} Does Conjecture~\ref{conj:all} ($v_2(\Nodd) = 16$ for all-operand $\mathrm{bit}_k(xy)$, $k \ge 6$) hold for all $k$, or does it eventually break like the $m = 3$ and $m = 4$ congruence plateaus at $j = 5$ in Table~\ref{tab:plateaus}? In the $(m, j)$ plane, does the $16^{-m}$ spectral coefficient satisfy $a_{j,4} \ne 0$ for every fixed $j \ge 3$ (giving slope $+4$ in $m$), do rows $m \ge 5$ also drop at $j = 5$, and what governs $v_2(\Nodd^{\mathrm{red}})$ as $j \to \infty$ for fixed $m \ge 3$?
+  \item \emph{Exact stabilizer rank $\chi(h_k)$ and higher R\'enyi indices:} Beyond $\chi(h_4) = 2$, $\chi(h_5) = 3$, and $\chi(h_6) \ge 3$ (Proposition~\ref{prop:chi2}), what is the exact value of $\chi(h_6)$ and the asymptotic exponent $\lim_{k\to\infty} \frac{1}{k}\log_2 \chi(h_k)$? Do analogous exact $2$-adic or $\RM$-spectral laws hold for higher R\'enyi indices $M_\alpha$ ($\alpha \ge 3$) or odd-base arithmetic?
+\end{enumerate}
+
+\section*{Acknowledgments and Methodology Disclosure}
+
+The discovery of the exact rational sequences, the $\RM(1,3)$ spectral analysis, the GPU verification scripts, and the Lean~4 formalization were carried out through an iterative human-directed, AI-assisted research workflow combining GPU experimentation, multiple rounds of AI-assisted critical review (which identified the third dummy qubit in $h_k$, sharpened the baseline comparison, motivated the closed-form addition and $j = 1, 2$ single-carry laws, extended the quadratic-phase single-carry boundary to $k = 3m$, supplied the general irreducibility proofs of Proposition~\ref{prop:irred_all}, and contributed independent CPU checks documented in \texttt{scripts/\allowbreak{}VERIFICATION\_\allowbreak{}MANIFEST.md}), and formal verification. AI-assisted review also contributed to the literature comparison, the nonvanishing-flat interpretation, and the arguments and numerical checks in Section~\ref{sec:cost}. All Lean-proved integer fourth-moment and $2$-adic valuation identities (Table~\ref{tab:ledger}) rest solely on the independently checkable pure Lean~4.36.0 artifact.
+
+\begin{thebibliography}{99}
+
+\bibitem{Beverland2020}
+M.~Beverland, E.~Campbell, M.~Howard, and V.~Kliuchnikov,
+\emph{Lower bounds on the non-Clifford resources for quantum computations},
+\href{https://arxiv.org/abs/1904.01124}{arXiv:1904.01124}.
+
+\bibitem{Gosset2014}
+D.~Gosset, V.~Kliuchnikov, M.~Mosca, and V.~Russo,
+\emph{An algorithm for the $T$-count},
+\href{https://arxiv.org/abs/1308.4134}{arXiv:1308.4134}.
+
+\bibitem{Jiang2021}
+J.~Jiang and X.~Wang,
+\emph{Lower bound for the $T$ count via unitary stabilizer nullity},
+\href{https://arxiv.org/abs/2103.09999}{arXiv:2103.09999}.
+
+\bibitem{Steinberg2026}
+M.~Steinberg, J.~Sullivan, C.~Cao, and M.~Perlin,
+\emph{Tailored Magic States for Algorithmic Primitives},
+\href{https://arxiv.org/abs/2611.28353}{arXiv:2611.28353}.
+
+\bibitem{Kaspers2026}
+C.~Kaspers, A.~Polujan, F.-J.~Soto, A.~Pott, D.~G\'omez-P\'erez, and V.~Anupindi,
+\emph{Nonvanishing flats of Boolean functions and higher-order sum-freedom},
+\href{https://arxiv.org/abs/2612.07480}{arXiv:2612.07480}.
+
+\bibitem{Gottesman1998}
+D.~Gottesman,
+\emph{The Heisenberg representation of quantum computers},
+in \emph{Group22: Proceedings of the XXII International Colloquium on Group Theoretical Methods in Physics},
+pp.~32--43 (1998), \texttt{arXiv:quant-ph/\allowbreak{}9807006}.
+
+\bibitem{BravyiGosset2016}
+S.~Bravyi and D.~Gosset,
+\emph{Improved classical simulation of quantum circuits dominated by Clifford gates},
+Phys.\ Rev.\ Lett.\ \textbf{116}, 250501 (2016).
+
+\bibitem{Bravyi2019}
+S.~Bravyi, D.~Browne, P.~Calpin, E.~Campbell, D.~Gosset, and M.~Howard,
+\emph{Simulation of quantum circuits by low-rank stabilizer decompositions},
+Quantum \textbf{3}, 181 (2019).
+
+\bibitem{DehaeneDeMoor2003}
+J.~Dehaene and B.~De~Moor,
+\emph{Clifford group, stabilizer states, and linear and quadratic operations over $\mathrm{GF}(2)$},
+Phys.\ Rev.\ A \textbf{68}, 042318 (2003), \texttt{arXiv:quant-ph/\allowbreak{}0304125}.
+
+\bibitem{Labib2022}
+F.~Labib,
+\emph{Stabilizer rank and higher-order Fourier analysis},
+Quantum \textbf{6}, 645 (2022), \texttt{arXiv:2107.10551}.
+
+\bibitem{Leone2022}
+L.~Leone, S.~F.~E.~Oliviero, and A.~Hamma,
+\emph{Stabilizer R\'enyi entropy},
+Phys.\ Rev.\ Lett.\ \textbf{128}, 050402 (2022).
+
+\bibitem{LiuWinter2022}
+Z.-W.~Liu and A.~Winter,
+\emph{Many-body quantum magic},
+PRX Quantum \textbf{3}, 020333 (2022), \texttt{arXiv:2010.13817}.
+
+\bibitem{ChenYanZhou2024}
+J.~Chen, Y.~Yan, and Y.~Zhou,
+\emph{Magic of quantum hypergraph states},
+Quantum \textbf{8}, 1351 (2024), \texttt{arXiv:2308.01886}.
+
+\bibitem{ArunachalamDutt2024}
+S.~Arunachalam and A.~Dutt,
+\emph{Polynomial-time tolerant testing stabilizer states},
+\texttt{arXiv:2408.06289} (2024).
+
+\bibitem{Kjelstrom2026}
+A.~H.~Kjelstr\o{}m, A.~Pavlogiannis, and J.~van~de~Pol,
+\emph{Efficient simulation of high-level quantum gates},
+Quantum \textbf{10}, 2093 (2026), \texttt{arXiv:2507.04337}.
+
+\bibitem{HuangLiZhong2025}
+X.~Huang, H.-Z.~Li, J.-X.~Zhong, and C.~H.~Lee,
+\emph{A fast and exact approach for stabilizer R\'enyi entropy via the XOR--FWHT algorithm},
+\texttt{arXiv:2512.24685} (2025).
+
+\bibitem{KagamiharaTsuchiya2026}
+D.~Kagamihara and S.~Tsuchiya,
+\emph{Stabilizer R\'enyi entropy of $3$-uniform hypergraph states},
+\texttt{arXiv:2602.23687} (2026).
+
+\bibitem{Czech2026}
+B.~Czech, Y.~Feng, J.~Harper, X.-X.~Ju, and Y.~Zhao,
+\emph{R\'enyi multi-entropy for stabilizer states: a finite field Gauss sum problem},
+\texttt{arXiv:2610.26814} (2026).
+
+\bibitem{LuKuo2026}
+H.-H.~Lu and E.-J.~Kuo,
+\emph{Identifying diagonal Clifford-hierarchy levels from stabilizer R\'enyi entropy},
+\texttt{arXiv:2612.10212} (2026).
+
+\bibitem{LipmaaMoriai2001}
+H.~Lipmaa and S.~Moriai,
+\emph{Efficient algorithms for computing differential properties of addition},
+in \emph{Fast Software Encryption -- FSE 2001}, LNCS \textbf{2355}, pp.~336--350, Springer (2002).
+
+\bibitem{Wallen2003}
+J.~Wall\'en,
+\emph{Linear approximations of addition modulo~$2^n$},
+in \emph{Fast Software Encryption -- FSE 2003}, LNCS \textbf{2887}, pp.~261--273, Springer (2003).
+
+\bibitem{SchulteGeers2013}
+E.~Schulte-Geers,
+\emph{On CCZ-equivalence of addition mod~$2^n$},
+Des.\ Codes Cryptogr.\ \textbf{66}, 111--127 (2013).
+
+\bibitem{Lean4}
+L.~de~Moura and S.~Ullrich,
+\emph{The Lean~4 theorem prover and programming language},
+in \emph{Automated Deduction -- CADE 28}, LNCS \textbf{12699}, pp.~625--635, Springer (2021).
+
+\end{thebibliography}
+
+\end{document}
